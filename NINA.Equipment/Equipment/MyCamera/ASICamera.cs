@@ -357,7 +357,8 @@ namespace NINA.Equipment.Equipment.MyCamera {
 
         private List<int> SupportedBinFactors => _info.SupportedBins.TakeWhile(x => x != 0).ToList();
 
-        public void Disconnect() {            
+        public void Disconnect() {
+            CameraState = CameraStates.Idle;
             _controls = null;
             Connected = false;
             ASICameraDll.CloseCamera(_cameraId);
@@ -389,6 +390,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
                     await Task.Delay(10, token);
                 }
                 lastExposureEndTime = DateTime.UtcNow;
+                CameraState = CameraStates.Idle;
             }
         }
 
@@ -434,7 +436,10 @@ namespace NINA.Equipment.Equipment.MyCamera {
                 } catch (Exception ex) {
                     Logger.Error(ex);
                     Notification.ShowExternalError(ex.Message, Loc.Instance["LblZWODriverError"]);
+                } finally {
+                    CameraState = CameraStates.Idle;
                 }
+
                 return null;
             });
         }
@@ -477,12 +482,14 @@ namespace NINA.Equipment.Equipment.MyCamera {
                 );
             }
 
+            CameraState = CameraStates.Exposing;
             lastExposureStartTime = DateTime.UtcNow;
             ASICameraDll.StartExposure(_cameraId, isDarkFrame);
         }
 
         public void StopExposure() {
             ASICameraDll.StopExposure(_cameraId);
+            CameraState = CameraStates.Idle;
         }
 
         private CameraControl GetControl(ASICameraDll.ASI_CONTROL_TYPE controlType) {
@@ -608,13 +615,13 @@ namespace NINA.Equipment.Equipment.MyCamera {
 
         private CameraStates cameraState = CameraStates.Idle;
 
-                switch (ExposureStatus) {
-                    case ASICameraDll.ASI_EXPOSURE_STATUS.ASI_EXP_WORKING:
-                        state = CameraStates.Exposing;
-                        break;
+        public CameraStates CameraState {
+            get => cameraState;
+            private set {
+                if (cameraState != value) {
+                    cameraState = value;
+                    RaisePropertyChanged();
                 }
-
-                return state;
             }
         }
 
@@ -731,6 +738,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
                 );
             }
 
+            CameraState = CameraStates.Exposing;
             ASICameraDll.StartVideoCapture(_cameraId);
         }
 
@@ -773,7 +781,10 @@ namespace NINA.Equipment.Equipment.MyCamera {
                 } catch (Exception ex) {
                     Logger.Error(ex);
                     Notification.ShowExternalError(ex.Message, Loc.Instance["LblZWODriverError"]);
+                } finally {
+                    CameraState = CameraStates.Idle;
                 }
+
                 return null;
             });
         }
@@ -784,6 +795,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
 
         public void StopLiveView() {
             ASICameraDll.StopVideoCapture(_cameraId);
+            CameraState = CameraStates.Idle;
         }
 
         public bool LiveViewEnabled {
