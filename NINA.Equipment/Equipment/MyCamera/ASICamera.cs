@@ -78,7 +78,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
                 if (_controls == null || _cachedName != Name) {
                     _cachedName = Name;
                     int cc = ASICameraDll.GetNumOfControls(_cameraId);
-                    _controls = new List<CameraControl>();
+                    _controls = [];
                     for (int i = 0; i < cc; i++) {
                         try {
                             var control = new CameraControl(_cameraId, i);
@@ -300,7 +300,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
 
         public bool CanSetTemperature { get; private set; }
 
-        public IList<string> SupportedActions => new List<string>();
+        public IList<string> SupportedActions => [];
 
         public int BitDepth =>
                 //currently ASI camera values are stretched to fit 16 bit
@@ -309,7 +309,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
         public bool CoolerOn {
             get {
                 var value = GetControlValue(ASICameraDll.ASI_CONTROL_TYPE.ASI_COOLER_ON);
-                return value == 0 ? false : true;
+                return value != 0;
             }
             set {
                 if (SetControlValue(ASICameraDll.ASI_CONTROL_TYPE.ASI_COOLER_ON, value ? 1 : 0)) {
@@ -320,10 +320,10 @@ namespace NINA.Equipment.Equipment.MyCamera {
 
         public double CoolerPower => (double)GetControlValue(ASICameraDll.ASI_CONTROL_TYPE.ASI_COOLER_POWER_PERC);
 
-        public bool HasDewHeater => GetControlIsWritable(ASICameraDll.ASI_CONTROL_TYPE.ASI_ANTI_DEW_HEATER) == true ? true : false;
+        public bool HasDewHeater => GetControlIsWritable(ASICameraDll.ASI_CONTROL_TYPE.ASI_ANTI_DEW_HEATER) == true;
 
         public bool DewHeaterOn {
-            get => GetControlValue(ASICameraDll.ASI_CONTROL_TYPE.ASI_ANTI_DEW_HEATER) == 0 ? false : true;
+            get => GetControlValue(ASICameraDll.ASI_CONTROL_TYPE.ASI_ANTI_DEW_HEATER) != 0;
             set {
                 if (SetControlValue(ASICameraDll.ASI_CONTROL_TYPE.ASI_ANTI_DEW_HEATER, value ? 1 : 0)) {
                     RaisePropertyChanged();
@@ -338,7 +338,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
         public AsyncObservableCollection<BinningMode> BinningModes {
             get {
                 if (_binningModes == null) {
-                    _binningModes = new AsyncObservableCollection<BinningMode>();
+                    _binningModes = [];
                     foreach (int f in SupportedBinFactors) {
                         _binningModes.Add(new BinningMode((short)f, (short)f));
                     }
@@ -405,9 +405,10 @@ namespace NINA.Equipment.Equipment.MyCamera {
                     var height = CaptureAreaInfo.Size.Height;
 
                     int size = width * height;
-                    ushort[] arr = new ushort[size];
-                    int buffersize = width * height * 2;
-                    if (!GetExposureData(arr, buffersize)) {
+                    ushort[] arr = GC.AllocateUninitializedArray<ushort>(size);
+                    CameraState = CameraStates.Download;
+
+                    if (!GetExposureData(arr, sizeof(ushort) * size)) {
                         Logger.Error("ASI: Download of exposure data failed");
                         throw new CameraDownloadFailedException(Loc.Instance["LblASIImageDownloadError"]);
                     }
@@ -459,8 +460,8 @@ namespace NINA.Equipment.Equipment.MyCamera {
             if (EnableSubSample) {
                 CaptureAreaInfo = new CaptureAreaInfo(
                     new Point(SubSampleX / BinX, SubSampleY / BinY),
-                    new Size(SubSampleWidth / BinX - (SubSampleWidth / BinX % 8),
-                             SubSampleHeight / BinY - (SubSampleHeight / BinY % 2)
+                    new Size((SubSampleWidth / BinX) - (SubSampleWidth / BinX % 8),
+                             (SubSampleHeight / BinY) - (SubSampleHeight / BinY % 2)
                     ),
                     BinX,
                     ASICameraDll.ASI_IMG_TYPE.ASI_IMG_RAW16
@@ -469,7 +470,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
                 CaptureAreaInfo = new CaptureAreaInfo(
                     new Point(0, 0),
                     new Size((Resolution.Width / BinX) - (Resolution.Width / BinX % 8),
-                              Resolution.Height / BinY - (Resolution.Height / BinY % 2)
+                              (Resolution.Height / BinY) - (Resolution.Height / BinY % 2)
                     ),
                     BinX,
                     ASICameraDll.ASI_IMG_TYPE.ASI_IMG_RAW16
@@ -565,7 +566,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
                     control.Value = value;
                     return true;
                 } else {
-                    Logger.Warning(string.Format("Failed to set ASI Control Value {0} with value {1}", type, value));
+                    Logger.Warning($"Failed to set ASI Control Value {type} with value {value}");
                     return false;
                 }
             } catch (Exception ex) {
@@ -574,7 +575,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
             }
         }
 
-        public IList<string> ReadoutModes => new List<string> { "Default" };
+        public IList<string> ReadoutModes => ["Default"];
 
         public short ReadoutMode {
             get => 0;
@@ -605,9 +606,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
 
         public bool HasSetupDialog => false;
 
-        public CameraStates CameraState {
-            get {
-                CameraStates state = CameraStates.Idle;
+        private CameraStates cameraState = CameraStates.Idle;
 
                 switch (ExposureStatus) {
                     case ASICameraDll.ASI_EXPOSURE_STATUS.ASI_EXP_WORKING:
@@ -619,7 +618,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
             }
         }
 
-        public IList<int> Gains => new List<int>();
+        public IList<int> Gains => [];
 
         public void SetupDialog() {
         }
@@ -694,26 +693,12 @@ namespace NINA.Equipment.Equipment.MyCamera {
 
         private void DetermineAndSetSensorType() {
             if (_info.IsColorCam == ASICameraDll.ASI_BOOL.ASI_TRUE) {
-                switch (_info.BayerPattern) {
-                    case ASICameraDll.ASI_BAYER_PATTERN.ASI_BAYER_GB:
-                        SensorType = SensorType.GBRG;
-                        break;
-
-                    case ASICameraDll.ASI_BAYER_PATTERN.ASI_BAYER_GR:
-                        SensorType = SensorType.GRBG;
-                        break;
-
-                    case ASICameraDll.ASI_BAYER_PATTERN.ASI_BAYER_BG:
-                        SensorType = SensorType.BGGR;
-                        break;
-
-                    case ASICameraDll.ASI_BAYER_PATTERN.ASI_BAYER_RG:
-                        SensorType = SensorType.RGGB;
-                        break;
-
-                    default:
-                        SensorType = SensorType.Monochrome;
-                        break;
+                SensorType = _info.BayerPattern switch {
+                    ASICameraDll.ASI_BAYER_PATTERN.ASI_BAYER_GB => SensorType.GBRG,
+                    ASICameraDll.ASI_BAYER_PATTERN.ASI_BAYER_GR => SensorType.GRBG,
+                    ASICameraDll.ASI_BAYER_PATTERN.ASI_BAYER_BG => SensorType.BGGR,
+                    ASICameraDll.ASI_BAYER_PATTERN.ASI_BAYER_RG => SensorType.RGGB,
+                    _ => SensorType.Monochrome,
                 };
             } else {
                 SensorType = SensorType.Monochrome;
@@ -729,8 +714,8 @@ namespace NINA.Equipment.Equipment.MyCamera {
             if (EnableSubSample) {
                 CaptureAreaInfo = new CaptureAreaInfo(
                     new Point(SubSampleX / BinX, SubSampleY / BinY),
-                    new Size(SubSampleWidth / BinX - (SubSampleWidth / BinX % 8),
-                             SubSampleHeight / BinY - (SubSampleHeight / BinY % 2)
+                    new Size((SubSampleWidth / BinX) - (SubSampleWidth / BinX % 8),
+                             (SubSampleHeight / BinY) - (SubSampleHeight / BinY % 2)
                     ),
                     BinX,
                     ASICameraDll.ASI_IMG_TYPE.ASI_IMG_RAW16
@@ -739,7 +724,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
                 CaptureAreaInfo = new CaptureAreaInfo(
                     new Point(0, 0),
                     new Size((Resolution.Width / BinX) - (Resolution.Width / BinX % 8),
-                              Resolution.Height / BinY - (Resolution.Height / BinY % 2)
+                              (Resolution.Height / BinY) - (Resolution.Height / BinY % 2)
                     ),
                     BinX,
                     ASICameraDll.ASI_IMG_TYPE.ASI_IMG_RAW16
@@ -756,11 +741,10 @@ namespace NINA.Equipment.Equipment.MyCamera {
                     var height = CaptureAreaInfo.Size.Height;
 
                     int size = width * height;
-
-                    ushort[] arr = new ushort[size];
-                    int buffersize = width * height * 2;
+                    ushort[] arr = GC.AllocateUninitializedArray<ushort>(size);
                     DateTime startDateTime = DateTime.UtcNow;
-                    if (!GetVideoData(arr, buffersize)) {
+
+                    if (!GetVideoData(arr, sizeof(ushort) * size)) {
                         throw new CameraDownloadFailedException(Loc.Instance["LblASIImageDownloadError"]);
                     }
 
@@ -820,8 +804,8 @@ namespace NINA.Equipment.Equipment.MyCamera {
             if (EnableSubSample) {
                 CaptureAreaInfo = new CaptureAreaInfo(
                     new Point(SubSampleX / BinX, SubSampleY / BinY),
-                    new Size(SubSampleWidth / BinX - (SubSampleWidth / BinX % 8),
-                             SubSampleHeight / BinY - (SubSampleHeight / BinY % 2)
+                    new Size((SubSampleWidth / BinX) - (SubSampleWidth / BinX % 8),
+                             (SubSampleHeight / BinY) - (SubSampleHeight / BinY % 2)
                     ),
                     BinX,
                     ASICameraDll.ASI_IMG_TYPE.ASI_IMG_RAW16
@@ -830,7 +814,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
                 CaptureAreaInfo = new CaptureAreaInfo(
                     new Point(0, 0),
                     new Size((Resolution.Width / BinX) - (Resolution.Width / BinX % 8),
-                              Resolution.Height / BinY - (Resolution.Height / BinY % 2)
+                              (Resolution.Height / BinY) - (Resolution.Height / BinY % 2)
                     ),
                     BinX,
                     ASICameraDll.ASI_IMG_TYPE.ASI_IMG_RAW16
@@ -864,11 +848,11 @@ namespace NINA.Equipment.Equipment.MyCamera {
             }
         }
 
-        private bool? StringToBoolean(string input) {
+        private static bool? StringToBoolean(string input) {
             if (string.IsNullOrWhiteSpace(input)) { return null; }
 
-            string[] booleanFalse = { "0", "off", "no", "false", "f" };
-            string[] booleanTrue = { "1", "on", "yes", "true", "t" };
+            string[] booleanFalse = ["0", "off", "no", "false", "f"];
+            string[] booleanTrue = ["1", "on", "yes", "true", "t"];
 
             if (booleanFalse.Contains(input.ToLower())) {
                 return false;
