@@ -13,10 +13,17 @@
 #endregion "copyright"
 
 using NINA.Core.Enum;
-using NINA.Image.ImageData;
-using NINA.Profile.Interfaces;
+using NINA.Core.Locale;
+using NINA.Core.Model.Equipment;
 using NINA.Core.Utility;
 using NINA.Core.Utility.Notification;
+using NINA.Equipment.Exceptions;
+using NINA.Equipment.Interfaces;
+using NINA.Equipment.Model;
+using NINA.Equipment.Utility;
+using NINA.Image.ImageData;
+using NINA.Image.Interfaces;
+using NINA.Profile.Interfaces;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -24,13 +31,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ZWOptical.ASISDK;
-using NINA.Core.Model.Equipment;
-using NINA.Equipment.Exceptions;
-using NINA.Core.Locale;
-using NINA.Equipment.Model;
-using NINA.Image.Interfaces;
-using NINA.Equipment.Interfaces;
-using NINA.Equipment.Utility;
 
 namespace NINA.Equipment.Equipment.MyCamera {
 
@@ -84,7 +84,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
                             var control = new CameraControl(_cameraId, i);
                             _ = control.Value; // check if querying a value is possible
                             _controls.Add(control);
-                        } catch(Exception ex) {
+                        } catch (Exception ex) {
                             Logger.Debug($"Control capability at index {i} threw an exception: " + ex.Message);
                         }
                     }
@@ -376,7 +376,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
         }
 
         public Size Resolution {
-            get {                
+            get {
                 return new Size(_info.MaxWidth, _info.MaxHeight);
             }
         }
@@ -811,6 +811,7 @@ namespace NINA.Equipment.Equipment.MyCamera {
                 }
             }
         }
+
         public int DroppedFrames { get; private set; }
 
         public void UpdateSubSampleArea() {
@@ -841,12 +842,12 @@ namespace NINA.Equipment.Equipment.MyCamera {
 
         public string Action(string actionName, string actionParameters) {
             switch (actionName) {
-                case "GetDroppedFrames": { 
-                    return DroppedFrames.ToString();
+                case "GetDroppedFrames": {
+                        return DroppedFrames.ToString();
                     }
                 case "HighSpeedMode": {
                         var value = StringToBoolean(actionParameters);
-                        if(value.HasValue) { 
+                        if (value.HasValue) {
                             SetControlValue(ASICameraDll.ASI_CONTROL_TYPE.ASI_HIGH_SPEED_MODE, value.Value ? 1 : 0);
                         }
                         return "";
