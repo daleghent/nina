@@ -949,7 +949,12 @@ namespace NINA.WPF.Base.ViewModel.Equipment.Telescope {
                         }
                     }
 
-                    await coords.Slew(timeoutCts.Token);
+                    if (!await coords.Slew(timeoutCts.Token)) {
+                        await domeSyncTask;
+                        Logger.Warning("The mount rejected the requested slew");
+                        return false;
+                    }
+
                     var waitForUpdate = updateTimer.WaitForNextUpdate(timeoutCts.Token);
                     await Task.WhenAll(
                         CoreUtil.Wait(TimeSpan.FromSeconds(profileService.ActiveProfile.TelescopeSettings.SettleTime), true, timeoutCts.Token, progress, Loc.Instance["LblSettle"]),

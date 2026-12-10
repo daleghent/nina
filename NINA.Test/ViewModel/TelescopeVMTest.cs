@@ -320,6 +320,31 @@ namespace NINA.Test.ViewModel {
             return telescope;
         }
 
+        [Test]
+        public async Task RejectedMountSlewReturnsFalseWithoutRaisingSlewed() {
+            var vm = CreateVm();
+            var telescope = CreateTelescope(connects: true);
+            deviceChooser.SetupGet(x => x.SelectedDevice).Returns(telescope.Object);
+            await vm.Connect();
+            var signaled = false;
+            vm.Slewed += (_, _) => {
+                signaled = true;
+                return Task.CompletedTask;
+            };
+
+            try {
+                var position = new TopocentricCoordinates(Angle.ByDegree(90), Angle.ByDegree(75),
+                    Angle.ByDegree(52.5), Angle.ByDegree(13.4), 45);
+                telescope.Setup(x => x.SlewToAltAz(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(false);
+
+                (await vm.SlewToTopocentricCoordinates(position, CancellationToken.None)).Should().BeFalse();
+                signaled.Should().BeFalse();
+            } finally {
+                await vm.Disconnect();
+            }
+        }
+
         private static void EnsureApplicationResources() {
             var application = Application.Current ?? new Application {
                 ShutdownMode = ShutdownMode.OnExplicitShutdown
