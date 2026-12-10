@@ -570,6 +570,10 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             // we start at exposure + 1, as DetermineExposureTime is already saving an exposure
             GetIterations().CompletedIterations++;
             for (var i = 1; i < GetIterations().Iterations; i++) {
+                if (ShouldDither) {
+                    await Dither(progress, token);
+                }
+
                 var filter = GetSwitchFilterItem().Filter;
                 var time = exposureDetermination.GetNextExposureTime();
 
@@ -589,19 +593,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 var sequence = new CaptureSequence(time, CaptureSequence.ImageTypes.FLAT, filter, GetExposureItem().Binning, GetIterations().Iterations) { Gain = GetExposureItem().Gain, Offset = GetExposureItem().Offset };
                 sequence.ProgressExposureCount = i;
 
-                Task ditherTask = null;
-
-                if (ditherTask != null) {
-                    await ditherTask;
-                }
-
                 var exposureData = await imagingMediator.CaptureImage(sequence, token, progress);
 
                 var imageData = await exposureData.ToImageData(progress, token);
-
-                if (ShouldDither && i < (GetIterations().Iterations - 1)) {
-                    ditherTask = Dither(progress, token);
-                }
 
                 var prepTask = imagingMediator.PrepareImage(imageData, new PrepareImageParameters(true, false), token);
 

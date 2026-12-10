@@ -522,6 +522,32 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             sut.GetNextExposureTime().Should().BeGreaterThan(0);
         }
 
+        [Test]
+        public async Task Execute_WaitsForDitherAfterFirstAcceptedFrame() {
+            var sut = CreateCapturingSut();
+            sut.ShouldDither = true;
+            SetupImageCaptureMeans(32767.5, 32767.5);
+
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var release = new ManualResetEventSlim();
+            telescopeMediatorMock.Setup(x => x.GetInfo()).Returns(() => {
+                started.TrySetResult();
+                release.Wait(TimeSpan.FromSeconds(10));
+                return new TelescopeInfo { Connected = false };
+            });
+
+            var run = sut.Execute(null, CancellationToken.None);
+            try {
+                (await Task.WhenAny(started.Task, run)).Should().BeSameAs(started.Task);
+                VerifyCaptureAndSaveCalls(1, 1);
+            } finally {
+                release.Set();
+                await run;
+            }
+
+            VerifyCaptureAndSaveCalls(2, 2);
+        }
+
         private SkyFlat CreateSut() {
             return new SkyFlat(
                 profileServiceMock.Object,
