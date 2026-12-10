@@ -763,7 +763,7 @@ namespace NINA.ViewModel.FlatWizard {
             RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
         }
 
-        private FilterWheelInfo filterWheelInfo;
+        private FilterWheelInfo filterWheelInfo = DeviceInfo.CreateDefaultInstance<FilterWheelInfo>();
 
         public void UpdateDeviceInfo(FilterWheelInfo deviceInfo) {
             filterWheelInfo = deviceInfo;
@@ -771,7 +771,7 @@ namespace NINA.ViewModel.FlatWizard {
             RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
         }
 
-        private TelescopeInfo telescopeInfo;
+        private TelescopeInfo telescopeInfo = DeviceInfo.CreateDefaultInstance<TelescopeInfo>();
 
         public void UpdateDeviceInfo(TelescopeInfo deviceInfo) {
             telescopeInfo = deviceInfo;

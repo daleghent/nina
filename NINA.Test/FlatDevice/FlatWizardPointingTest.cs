@@ -3,6 +3,7 @@ using Moq;
 using NINA.Core.Interfaces;
 using NINA.Core.Model;
 using NINA.Core.Utility;
+using NINA.Equipment.Equipment.MyCamera;
 using NINA.Equipment.Equipment.MyTelescope;
 using NINA.Equipment.Interfaces.Mediator;
 using NINA.Equipment.Interfaces.ViewModel;
@@ -13,6 +14,21 @@ using NINA.WPF.Base.Interfaces.Mediator;
 namespace NINA.Test.FlatDevice {
     [TestFixture, NonParallelizable, Apartment(ApartmentState.STA)]
     public class FlatWizardPointingTest {
+        [Test]
+        public void CommandsAreDisabledBeforeFirstMountAndWheelUpdates() {
+            using var profile = new NINA.Profile.Profile();
+            var profiles = Mock.Of<IProfileService>(p => p.ActiveProfile == profile);
+            using var wizard = new FlatWizardVM(profiles, Mock.Of<IImagingVM>(), Mock.Of<ICameraMediator>(),
+                Mock.Of<IFilterWheelMediator>(), Mock.Of<ITelescopeMediator>(), Mock.Of<IFlatDeviceMediator>(),
+                Mock.Of<IImageGeometryProvider>(), Mock.Of<IApplicationStatusMediator>(), Mock.Of<IMyMessageBoxVM>(),
+                null!, null!, Mock.Of<IImageSaveMediator>(), null!);
+            wizard.UpdateDeviceInfo(new CameraInfo { Connected = true });
+
+            wizard.SlewToZenithCommand.CanExecute(null).Should().BeFalse();
+            wizard.SlewToZenithTooltipEnabled.Should().BeTrue();
+            wizard.StartMultiFlatSequenceCommand.CanExecute(null).Should().BeFalse();
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public async Task RejectedZenithSlewReturnsFailureAndPreservesTracking(bool nativeAltAz) {
