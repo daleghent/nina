@@ -59,8 +59,6 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
         private bool cameraIsLinear = true;
 
-        private static List<(DateTime Timestamp, double ADU, double ExposureTime)> exposureHistory = new List<(DateTime, double, double)>();
-
         [OnDeserializing]
         public void OnDeserializing(StreamingContext context) {
             this.Items.Clear();
@@ -677,6 +675,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         }
 
         public class SkyFlatExposureDetermination {
+            private readonly List<(DateTime Timestamp, double ADU, double ExposureTime)> exposureHistory = new();
             private TimeSpan ti;
             private double k;
             private double s;
@@ -740,7 +739,6 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 this.previousADU = 0;
                 this.targetADU = 0;
                 this.cameraIsLinear = true;
-                exposureHistory = new List<(DateTime, double, double)>();
             }
 
             public double StartExposureTime { get; private set; }

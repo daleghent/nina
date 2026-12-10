@@ -17,6 +17,24 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
     [TestFixture]
     public class SkyFlatExposureDeterminationTest {
         [Test]
+        public void CreatingAnotherPredictorPreservesTheFirstExposureHistory() {
+            var clock = new Mock<ICustomDateTime>();
+            var now = new DateTime(2026, 6, 1, 20, 0, 0);
+            clock.SetupGet(x => x.Now).Returns(() => now);
+            var first = new SkyFlatExposureDetermination(Stopwatch.StartNew(), 1, 1, 1, clock.Object) {
+                TargetADU = 1000,
+                LastADU = 1000
+            };
+
+            first.GetNextExposureTimeByADU().Should().Be(1);
+            _ = new SkyFlatExposureDetermination(Stopwatch.StartNew(), 5, 1, 1, clock.Object);
+            now = now.AddSeconds(60);
+            first.LastADU = 500;
+
+            first.GetNextExposureTimeByADU().Should().BeGreaterThan(2);
+        }
+
+        [Test]
         [TestCase(50, -95, 7, 11, 22, 0)]
         [TestCase(50, 0, 7, 11, 22, 0)]
         [TestCase(50, 195, 7, 11, 22, 0)]
