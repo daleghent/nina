@@ -28,11 +28,15 @@ using NINA.Core.Utility.Extensions;
 
 namespace NINA.WPF.Base.Mediator {
 
-    public class ImageSaveMediator : IImageSaveMediator {
+    public class ImageSaveMediator : IImageSaveMediator, IConfirmedImageSave {
         protected IImageSaveController handler;
 
         public Task Enqueue(IImageData imageData, Task<IRenderedImage> prepareTask, IProgress<ApplicationStatus> progress, CancellationToken token) {
             return handler.Enqueue(imageData, prepareTask, progress, token);
+        }
+
+        public Task SaveAndWait(IImageData image, Task<IRenderedImage> prepared, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            return ((IConfirmedImageSave)handler).SaveAndWait(image, prepared, progress, token);
         }
 
         public void RegisterHandler(IImageSaveController handler) {
@@ -68,7 +72,7 @@ namespace NINA.WPF.Base.Mediator {
     }
     
 
-    public class ImageSaveMediatorX86 : IImageSaveMediator {
+    public class ImageSaveMediatorX86 : IImageSaveMediator, IConfirmedImageSave {
         private IProfileService profileService;
 
         public ImageSaveMediatorX86(IProfileService profileService) {
@@ -77,6 +81,10 @@ namespace NINA.WPF.Base.Mediator {
 
         public Task Enqueue(IImageData imageData, Task<IRenderedImage> prepareTask, IProgress<ApplicationStatus> progress, CancellationToken token) {
             return SequentialSaveAndPostProcessingForX86(imageData, prepareTask, progress, token);
+        }
+
+        public Task SaveAndWait(IImageData image, Task<IRenderedImage> prepared, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            return SequentialSaveAndPostProcessingForX86(image, prepared, progress, token, propagateFailure: true);
         }
 
         public void RegisterHandler(IImageSaveController handler) {
@@ -117,7 +125,8 @@ namespace NINA.WPF.Base.Mediator {
         /// <param name="progress"></param>
         /// <param name="token"></param>
         /// <returns></returns>
-        private async Task SequentialSaveAndPostProcessingForX86(IImageData imageData, Task<IRenderedImage> prepareTask, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private async Task SequentialSaveAndPostProcessingForX86(IImageData imageData, Task<IRenderedImage> prepareTask, IProgress<ApplicationStatus> progress, CancellationToken token, bool propagateFailure = false) {
+            bool saved = false;
             try {
                 
                 var preparedData = await prepareTask;
@@ -128,6 +137,7 @@ namespace NINA.WPF.Base.Mediator {
 
                 progress?.Report(new ApplicationStatus() { Source = Loc.Instance["LblSave"], Status = Loc.Instance["LblSavingImage"] });
                 var path = await imageData.SaveToDisk(new FileSaveInfo(profileService), token);
+                saved = true;
 
                 OnImageSaved(
                     new ImageSavedEventArgs() {
@@ -142,8 +152,8 @@ namespace NINA.WPF.Base.Mediator {
                         Filter = preparedData.RawImageData.MetaData.FilterWheel.Filter
                     }
                 );
-            } catch (OperationCanceledException) {
-            } catch (Exception ex) {
+            } catch (OperationCanceledException) when (!propagateFailure) {
+            } catch (Exception ex) when (!propagateFailure || saved) {
                 Logger.Error(ex);
                 Notification.ShowError(ex.Message);
             } finally {

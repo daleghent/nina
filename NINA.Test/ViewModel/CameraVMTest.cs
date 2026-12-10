@@ -378,6 +378,221 @@ namespace NINA.Test.ViewModel {
             }
         }
 
+        [TestCase(CaptureSequence.ImageTypes.DARK)]
+        [TestCase(CaptureSequence.ImageTypes.BIAS)]
+        public async Task OpaqueCalibrationWaitsForConfirmedSlotBeforeExposing(string type) {
+            var settings = new NINA.Profile.FilterWheelSettings { UseOpaqueFilterForDarkAndBias = true };
+            var clear = new FilterInfo("arbitrary", 0, 0);
+            var opaque = new FilterInfo("slot B", 0, 1) { FilterType = FilterType.Opaque };
+            settings.FilterWheelFilters.Add(new FilterInfo("slot C", 0, 2) { FilterType = FilterType.Opaque });
+            settings.FilterWheelFilters.Add(opaque);
+            settings.FilterWheelFilters.Add(clear);
+            profile.SetupGet(p => p.FilterWheelSettings).Returns(settings);
+            var wheel = new FilterWheelInfo { Connected = true, SelectedFilter = clear };
+            filterWheelMediator.Setup(w => w.GetInfo()).Returns(wheel);
+            var move = new TaskCompletionSource<FilterInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+            filterWheelMediator.Setup(w => w.ChangeFilter(opaque, It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>())).Returns(move.Task);
+            filterWheelMediator.Setup(w => w.ChangeFilter(clear, CancellationToken.None, It.IsAny<IProgress<ApplicationStatus>>()))
+                .ReturnsAsync(() => wheel.SelectedFilter = clear);
+            var camera = CreateCamera(connects: true);
+            deviceChooser.SetupGet(d => d.SelectedDevice).Returns(camera.Object);
+            var vm = CreateVm();
+            await vm.Connect();
+
+            var sequence = new CaptureSequence(0.01, type, clear, new BinningMode(1, 1), 3) { ProgressExposureCount = 2 };
+            var progress = new Progress<ApplicationStatus>();
+            await using (OpaqueFilterSeries.Begin()) {
+                var capture = vm.Capture(sequence, CancellationToken.None, progress);
+                camera.Verify(c => c.StartExposure(It.IsAny<CaptureSequence>()), Times.Never);
+                wheel.SelectedFilter = opaque;
+                move.SetResult(opaque);
+                await capture;
+                await vm.Capture(sequence, CancellationToken.None, progress);
+                wheel.SelectedFilter.Should().BeSameAs(opaque);
+            }
+
+            wheel.SelectedFilter.Should().BeSameAs(clear);
+            filterWheelMediator.Verify(w => w.ChangeFilter(clear, CancellationToken.None, It.IsAny<IProgress<ApplicationStatus>>()), Times.Once);
+            camera.Verify(c => c.StartExposure(It.Is<CaptureSequence>(s => s.ImageType == type
+                && s.FilterType == opaque && s.ProgressExposureCount == 2)), Times.Exactly(2));
+            filterWheelMediator.Verify(w => w.ChangeFilter(opaque, It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>()), Times.Once);
+            sequence.FilterType.Should().BeSameAs(clear);
+            await vm.Disconnect();
+        }
+
+        [Test]
+        public async Task StopDuringOpaqueMoveWaitsForTheWheelAndRestoresWithoutExposing() {
+            var original = new FilterInfo("green", 0, 0);
+            var opaque = new FilterInfo("slide", 0, 1) { FilterType = FilterType.Opaque };
+            var settings = new NINA.Profile.FilterWheelSettings { UseOpaqueFilterForDarkAndBias = true };
+            settings.FilterWheelFilters.Add(original);
+            settings.FilterWheelFilters.Add(opaque);
+            profile.SetupGet(p => p.FilterWheelSettings).Returns(settings);
+            var info = new FilterWheelInfo { Connected = true, SelectedFilter = original };
+            filterWheelMediator.Setup(w => w.GetInfo()).Returns(info);
+            var arrived = new TaskCompletionSource<FilterInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+            filterWheelMediator.Setup(w => w.ChangeFilter(opaque, It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>()))
+                .Returns((FilterInfo _, CancellationToken moveToken, IProgress<ApplicationStatus> _) => arrived.Task.WaitAsync(moveToken));
+            filterWheelMediator.Setup(w => w.ChangeFilter(original, CancellationToken.None, It.IsAny<IProgress<ApplicationStatus>>()))
+                .ReturnsAsync(() => info.SelectedFilter = original);
+            var camera = CreateCamera(connects: true);
+            deviceChooser.SetupGet(d => d.SelectedDevice).Returns(camera.Object);
+            var vm = CreateVm();
+            await vm.Connect();
+
+            using var stop = new CancellationTokenSource();
+            try {
+                var capture = vm.Capture(new CaptureSequence { ImageType = CaptureSequence.ImageTypes.BIAS }, stop.Token, new Progress<ApplicationStatus>());
+                stop.Cancel();
+                capture.IsCompleted.Should().BeFalse();
+                info.SelectedFilter = opaque;
+                arrived.SetResult(opaque);
+
+                Func<Task> finish = () => capture;
+                await finish.Should().ThrowAsync<OperationCanceledException>();
+                info.SelectedFilter.Should().BeSameAs(original);
+                camera.Verify(c => c.StartExposure(It.IsAny<CaptureSequence>()), Times.Never);
+            } finally {
+                await vm.Disconnect();
+            }
+        }
+
+        [TestCase("complete")]
+        [TestCase("cancel")]
+        [TestCase("failure")]
+        [TestCase("already opaque")]
+        [TestCase("manual selection")]
+        [TestCase("wheel replaced")]
+        [TestCase("return failed")]
+        public async Task StandaloneDarkRestoresThePhysicalStartingSlot(string outcome) {
+            var previous = new FilterInfo("green", 0, 3);
+            var requested = new FilterInfo("red", 0, 1);
+            var opaque = new FilterInfo("slide", 0, 2) { FilterType = FilterType.Opaque };
+            var settings = new NINA.Profile.FilterWheelSettings { UseOpaqueFilterForDarkAndBias = true };
+            settings.FilterWheelFilters.Add(previous);
+            settings.FilterWheelFilters.Add(requested);
+            settings.FilterWheelFilters.Add(opaque);
+            profile.SetupGet(p => p.FilterWheelSettings).Returns(settings);
+            var info = new FilterWheelInfo { Connected = true, DeviceId = "wheel", SelectedFilter = outcome == "already opaque" ? opaque : previous };
+            filterWheelMediator.Setup(w => w.GetInfo()).Returns(info);
+            var moves = new List<short>();
+            filterWheelMediator.Setup(w => w.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>()))
+                .ReturnsAsync((FilterInfo filter, CancellationToken token, IProgress<ApplicationStatus> _) => {
+                    token.ThrowIfCancellationRequested();
+                    moves.Add(filter.Position);
+                    if (filter == previous && outcome == "return failed") {
+                        return info.SelectedFilter;
+                    }
+
+                    return info.SelectedFilter = filter;
+                });
+
+            using var stop = new CancellationTokenSource();
+            var camera = CreateCamera(connects: true);
+            camera.Setup(c => c.StartExposure(It.IsAny<CaptureSequence>())).Callback(() => {
+                info.SelectedFilter.Should().BeSameAs(opaque);
+                switch (outcome) {
+                    case "cancel":
+                        stop.Cancel();
+                        break;
+                    case "failure":
+                        throw new InvalidOperationException("camera failed");
+                    case "manual selection":
+                        info.SelectedFilter = requested;
+                        break;
+                    case "wheel replaced":
+                        info.DeviceId = "replacement";
+                        break;
+                }
+            });
+
+            deviceChooser.SetupGet(d => d.SelectedDevice).Returns(camera.Object);
+            var vm = CreateVm();
+            await vm.Connect();
+            try {
+                var dark = new CaptureSequence(0.01, CaptureSequence.ImageTypes.DARK, requested, new BinningMode(1, 1), 1);
+                Func<Task> capture = () => vm.Capture(dark, stop.Token, new Progress<ApplicationStatus>());
+                if (outcome == "cancel") {
+                    await capture.Should().ThrowAsync<OperationCanceledException>();
+                } else if (outcome == "failure") {
+                    await capture.Should().ThrowAsync<InvalidOperationException>();
+                } else if (outcome is "wheel replaced" or "return failed") {
+                    await capture.Should().ThrowAsync<NINA.Equipment.Exceptions.CameraExposureFailedException>();
+                } else {
+                    await capture();
+                }
+
+                if (outcome == "already opaque") {
+                    moves.Should().BeEmpty();
+                } else if (outcome is "manual selection" or "wheel replaced") {
+                    moves.Should().Equal(opaque.Position);
+                } else {
+                    moves.Should().Equal(opaque.Position, previous.Position);
+                }
+
+                if (outcome is "complete" or "cancel" or "failure") {
+                    info.SelectedFilter.Should().BeSameAs(previous);
+                }
+                dark.FilterType.Should().BeSameAs(requested);
+            } finally {
+                await vm.Disconnect();
+            }
+        }
+
+        [TestCase(false, false, false)]
+        [TestCase(true, true, false)]
+        [TestCase(true, false, false)]
+        [TestCase(true, false, true)]
+        public async Task UnconfirmedOpaqueFilterPreventsDarkExposure(bool connected, bool moving, bool missing) {
+            var settings = new NINA.Profile.FilterWheelSettings { UseOpaqueFilterForDarkAndBias = true };
+            var opaque = new FilterInfo("blocked", 0, 2) { FilterType = FilterType.Opaque };
+            if (!missing) {
+                settings.FilterWheelFilters.Add(opaque);
+            }
+
+            profile.SetupGet(p => p.FilterWheelSettings).Returns(settings);
+            var wheel = new FilterWheelInfo { Connected = connected, IsMoving = moving, SelectedFilter = moving ? opaque : null };
+            filterWheelMediator.Setup(w => w.GetInfo()).Returns(wheel);
+            filterWheelMediator.Setup(w => w.ChangeFilter(opaque, It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>())).ReturnsAsync(opaque);
+            var camera = CreateCamera(connects: true);
+            deviceChooser.SetupGet(d => d.SelectedDevice).Returns(camera.Object);
+            var vm = CreateVm();
+            await vm.Connect();
+
+            Func<Task> capture = () => vm.Capture(new CaptureSequence { ImageType = CaptureSequence.ImageTypes.DARK },
+                CancellationToken.None, new Progress<ApplicationStatus>());
+            await capture.Should().ThrowAsync<NINA.Equipment.Exceptions.CameraExposureFailedException>();
+            camera.Verify(c => c.StartExposure(It.IsAny<CaptureSequence>()), Times.Never);
+            await vm.Disconnect();
+        }
+
+        [Test]
+        public async Task FlatThroughOpaqueSlotIsSkippedAndDisabledDarkOptionLeavesWheelAlone() {
+            var opaque = new FilterInfo("block", 0, 1) { FilterType = FilterType.Opaque };
+            var settings = new NINA.Profile.FilterWheelSettings();
+            settings.FilterWheelFilters.Add(opaque);
+            profile.SetupGet(p => p.FilterWheelSettings).Returns(settings);
+            var wheel = new FilterWheelInfo { Connected = true, SelectedFilter = new FilterInfo("driver name", 0, 1) };
+            filterWheelMediator.Setup(w => w.GetInfo()).Returns(wheel);
+            var camera = CreateCamera(connects: true);
+            deviceChooser.SetupGet(d => d.SelectedDevice).Returns(camera.Object);
+            var vm = CreateVm();
+            await vm.Connect();
+            var progress = new Progress<ApplicationStatus>();
+            var sequence = new CaptureSequence { ImageType = CaptureSequence.ImageTypes.FLAT, ExposureTime = 0.01 };
+
+            Func<Task> capture = () => vm.Capture(sequence, CancellationToken.None, progress);
+            await capture.Should().ThrowAsync<SequenceItemSkippedException>();
+            camera.Verify(c => c.StartExposure(It.IsAny<CaptureSequence>()), Times.Never);
+
+            sequence.ImageType = CaptureSequence.ImageTypes.DARK;
+            wheel.SelectedFilter = new FilterInfo("red", 0, 0);
+            await capture();
+            camera.Verify(c => c.StartExposure(It.Is<CaptureSequence>(s => s.FilterType.Position == 0)), Times.Once);
+            filterWheelMediator.Verify(w => w.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>()), Times.Never);
+            await vm.Disconnect();
+        }
+
         private CameraVM CreateVm() {
             return new CameraVM(profileService.Object, cameraMediator.Object, filterWheelMediator.Object, applicationStatusMediator.Object, deviceChooser.Object);
         }

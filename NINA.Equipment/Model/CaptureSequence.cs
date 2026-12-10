@@ -64,8 +64,11 @@ namespace NINA.Equipment.Model {
             clone.Dither = Dither;
             clone.DitherAmount = DitherAmount;
             clone.Offset = Offset;
+            clone.ReadoutMode = ReadoutMode;
             return clone;
         }
+
+        public short? ReadoutMode { get; set; }
 
         public bool IsLightSequence() {
             return ImageType == ImageTypes.SNAPSHOT || ImageType == ImageTypes.LIGHT;

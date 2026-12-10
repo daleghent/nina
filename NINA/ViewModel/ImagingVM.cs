@@ -68,6 +68,8 @@ namespace NINA.ViewModel {
 
         private IImagingMediator imagingMediator;
 
+        internal IImagingMediator ImagingMediator => imagingMediator;
+
         private IProgress<ApplicationStatus> progress;
 
         private RotatorInfo rotatorInfo;
@@ -83,6 +85,8 @@ namespace NINA.ViewModel {
         private IWeatherDataMediator weatherDataMediator;
 
         private IImageHistoryVM imageHistoryVM;
+
+        internal IImageHistoryVM ImageHistory => imageHistoryVM;
 
         public event EventHandler<ImagePreparedEventArgs> ImagePrepared {
             add { this._imageControl.ImagePrepared += value; }
@@ -203,90 +207,116 @@ namespace NINA.ViewModel {
                 bool skipProcessing = false
                 ) {
             return Task.Run(async () => {
+                progress.Report(new ApplicationStatus { Status = Loc.Instance["LblWaitingForCamera"] });
                 try {
-                    IExposureData data = null;
-                    //Asynchronously wait to enter the Semaphore. If no-one has been granted access to the Semaphore, code execution will proceed, otherwise this thread waits here until the semaphore is released
-                    progress.Report(new ApplicationStatus() { Status = Loc.Instance["LblWaitingForCamera"] });
                     await semaphoreSlim.WaitAsync(token);
-
-                    var gain = sequence.Gain == -1 ? cameraInfo.DefaultGain : sequence.Gain;
-                    var filter = sequence.FilterType != null ? sequence.FilterType.Name : filterWheelInfo?.SelectedFilter?.Name ?? string.Empty;
-
                     try {
-                        if (CameraInfo.Connected != true) {
-                            Notification.ShowWarning(Loc.Instance["LblNoCameraConnected"]);
-                            throw new CameraConnectionLostException();
-                        }
-
-                        /*Change Filter*/
-                        await ChangeFilter(sequence, token, progress);
-
-                        /* Start RMS Recording */
-                        var rmsHandle = this.guiderMediator.StartRMSRecording();
-
-                        /*Capture*/
-                        var exposureStart = DateTime.UtcNow;
-                        await cameraMediator.Capture(sequence, token, progress);
-                        DateTime midpointDateTime = exposureStart + TimeSpan.FromTicks((DateTime.UtcNow - exposureStart).Ticks / 2);
-
-                        /* Stop RMS Recording */
-                        var rms = this.guiderMediator.StopRMSRecording(rmsHandle);
-
-                        /*Download Image */
-                        data = await Download(token, progress);
-
-                        token.ThrowIfCancellationRequested();
-
-                        if (data == null) {
-                            throw new CameraDownloadFailedException(sequence.ExposureTime, sequence.ImageType, gain, filter);
-                        }
-
-                        AddMetaData(data.MetaData, sequence, exposureStart, midpointDateTime, rms, targetName);
-
-                        if (!skipProcessing) {
-                            //Wait for previous prepare image task to complete
-                            if (_imageProcessingTask != null && !_imageProcessingTask.IsCompleted) {
-                                progress.Report(new ApplicationStatus() { Status = Loc.Instance["LblWaitForImageProcessing"] });
-                                await _imageProcessingTask;
-                            }
-
-                            _imageProcessingTask = PrepareImage(data, parameters, token);
-                        }
-                    } catch (OperationCanceledException) {
-                        cameraMediator.AbortExposure();
-                        throw;
-                    } catch (CameraDownloadFailedException ex) {
-                        Logger.Error(ex.Message);
-                        Notification.ShowError(string.Format(Loc.Instance["LblCameraDownloadFailed"], sequence.ExposureTime, sequence.ImageType, gain, filter));
-                        throw;
-                    } catch (CameraExposureFailedException ex) {
-                        Logger.Error(ex.Message);
-                        Notification.ShowError(ex.Message);
-                        throw;
-                    } catch (CameraConnectionLostException ex) {
-                        Logger.Error(ex);
-                        Notification.ShowError(Loc.Instance["LblCameraConnectionLost"]);
-                        throw;
-                    } catch (Exception ex) {
-                        Notification.ShowError(Loc.Instance["LblUnexpectedError"] + Environment.NewLine + ex.Message);
-                        Logger.Error(ex);
-                        cameraMediator.AbortExposure();
-                        throw;
+                        var wheelSettings = profileService.ActiveProfile.FilterWheelSettings;
+                        bool useOpaque = sequence.IsDarkSequence() && wheelSettings?.UseOpaqueFilterForDarkAndBias == true;
+                        return await OpaqueFilterSeries.Capture(useOpaque, token,
+                            () => CaptureFrame(sequence, parameters, token, targetName, skipProcessing, wheelSettings, useOpaque));
                     } finally {
-                        progress.Report(new ApplicationStatus() { Status = "" });
                         semaphoreSlim.Release();
                     }
-                    return data;
                 } finally {
-                    progress.Report(new ApplicationStatus() { Status = string.Empty });
+                    progress.Report(new ApplicationStatus { Status = string.Empty });
                 }
             });
         }
 
-        private async Task ChangeFilter(CaptureSequence seq, CancellationToken token, IProgress<ApplicationStatus> progress) {
-            if (seq.FilterType != null) {
-                await filterWheelMediator.ChangeFilter(seq.FilterType, token, progress);
+        private async Task<IExposureData> CaptureFrame(CaptureSequence sequence, PrepareImageParameters parameters,
+            CancellationToken token, string targetName, bool skipProcessing, IFilterWheelSettings wheelSettings, bool useOpaque) {
+            IExposureData data;
+            var gain = sequence.Gain == -1 ? cameraInfo.DefaultGain : sequence.Gain;
+            var filter = sequence.FilterType != null ? sequence.FilterType.Name : filterWheelInfo?.SelectedFilter?.Name ?? string.Empty;
+
+            try {
+                if (CameraInfo.Connected != true) {
+                    Notification.ShowWarning(Loc.Instance["LblNoCameraConnected"]);
+                    throw new CameraConnectionLostException();
+                }
+
+                /*Change Filter*/
+                sequence = await PrepareFilter(sequence, wheelSettings, useOpaque, token, progress);
+                filter = sequence.FilterType?.Name ?? filter;
+
+                /* Start RMS Recording */
+                var rmsHandle = this.guiderMediator.StartRMSRecording();
+
+                /*Capture*/
+                var exposureStart = DateTime.UtcNow;
+                await cameraMediator.Capture(sequence, token, progress);
+                DateTime midpointDateTime = exposureStart + TimeSpan.FromTicks((DateTime.UtcNow - exposureStart).Ticks / 2);
+
+                /* Stop RMS Recording */
+                var rms = this.guiderMediator.StopRMSRecording(rmsHandle);
+
+                /*Download Image */
+                data = await Download(token, progress);
+
+                token.ThrowIfCancellationRequested();
+
+                if (data == null) {
+                    throw new CameraDownloadFailedException(sequence.ExposureTime, sequence.ImageType, gain, filter);
+                }
+
+                AddMetaData(data.MetaData, sequence, exposureStart, midpointDateTime, rms, targetName);
+
+                if (!skipProcessing) {
+                    //Wait for previous prepare image task to complete
+                    if (_imageProcessingTask != null && !_imageProcessingTask.IsCompleted) {
+                        progress.Report(new ApplicationStatus() { Status = Loc.Instance["LblWaitForImageProcessing"] });
+                        await _imageProcessingTask;
+                    }
+
+                    _imageProcessingTask = PrepareImage(data, parameters, token);
+                }
+            } catch (OperationCanceledException) {
+                cameraMediator.AbortExposure();
+                throw;
+            } catch (CameraDownloadFailedException ex) {
+                Logger.Error(ex.Message);
+                Notification.ShowError(string.Format(Loc.Instance["LblCameraDownloadFailed"], sequence.ExposureTime, sequence.ImageType, gain, filter));
+                throw;
+            } catch (CameraExposureFailedException ex) {
+                Logger.Error(ex.Message);
+                Notification.ShowError(ex.Message);
+                throw;
+            } catch (SequenceItemSkippedException) {
+                throw;
+            } catch (CameraConnectionLostException ex) {
+                Logger.Error(ex);
+                Notification.ShowError(Loc.Instance["LblCameraConnectionLost"]);
+                throw;
+            } catch (Exception ex) {
+                Notification.ShowError(Loc.Instance["LblUnexpectedError"] + Environment.NewLine + ex.Message);
+                Logger.Error(ex);
+                cameraMediator.AbortExposure();
+                throw;
             }
+
+            return data;
+        }
+
+        private async Task<CaptureSequence> PrepareFilter(CaptureSequence sequence, IFilterWheelSettings settings, bool useOpaque,
+            CancellationToken token, IProgress<ApplicationStatus> progress) {
+            if (useOpaque) {
+                return await CalibrationFilter.PrepareDark(sequence, settings, filterWheelMediator, token, progress, profileService);
+            }
+
+            if (sequence.FilterType != null) {
+                if (sequence.IsFlatSequence()) {
+                    CalibrationFilter.CheckFlat(settings, sequence.FilterType, null);
+                }
+
+                await filterWheelMediator.ChangeFilter(sequence.FilterType, token, progress);
+            }
+
+            if (sequence.IsFlatSequence()) {
+                CalibrationFilter.CheckFlat(settings, null, filterWheelMediator?.GetInfo());
+            }
+
+            return sequence;
         }
 
         private Task<IExposureData> Download(CancellationToken token, IProgress<ApplicationStatus> progress) {

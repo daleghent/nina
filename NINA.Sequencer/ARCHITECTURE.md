@@ -158,3 +158,12 @@ The project is referenced by the main app, the plugin layer, the installer, and 
 - Keep JSON compatibility in mind; serialization depends on the existing converters and prototype factory model.
 - If you use expression-backed properties, follow the generator-based pattern already used in this project instead of hand-writing the same boilerplate.
 - Generated expression properties release their symbol consumers automatically. A hand-written `Expression` owner must release the previous value when replacing it and override `ReleaseExpressionConsumers()` so detaching its sequence graph releases the current value.
+
+
+## Twilight sky flats
+
+The Flat Wizard and the exported `TwilightSkyFlatSession` instruction share a `SkyFlatSessionController` through application DI and MEF. The Wizard always uses a timed session with automatic pointing and passes the same pointing policy to its forecast. The sequencer stores its own pointing choice in the instruction. The controller serializes timed sessions, owns the selected twilight occurrence, and counts each accepted frame when its individual disk write completes. A saved instruction carries its occurrence and per-filter counts through a retry. Reset starts a fresh session.
+
+Automatic pointing can unpark a parked mount before its first slew. The optional shutter prompt runs before unparking so the dome and telescope mediators can enforce the profile's shutter interlocks. A connected safety monitor must report safe conditions before opening, unparking and slewing. Later recentering requires the mount to remain unparked and the shutter open.
+
+The per-filter identity and optional throughput hint belong to the equipment profile. Training is stored in `FlatWizardSettings.SkyFlats`. The camera, wheel, site, twilight direction, pointing policy and capture settings select matching observations. Geometric solar-altitude crossings are calculated in `NINA.Astrometry.TwilightFlatWindow`.

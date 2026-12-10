@@ -1,0 +1,708 @@
+using FluentAssertions;
+using Moq;
+using Newtonsoft.Json;
+using System.Xml.Linq;
+using NINA.Astrometry;
+using NINA.Core.Enum;
+using NINA.Core.Interfaces;
+using NINA.Core.Model;
+using NINA.Core.Model.Equipment;
+using NINA.Core.Utility;
+using NINA.Equipment.Equipment.MyCamera;
+using NINA.Equipment.Equipment.MyDome;
+using NINA.Equipment.Equipment.MyFilterWheel;
+using NINA.Equipment.Equipment.MyGuider;
+using NINA.Equipment.Equipment.MySafetyMonitor;
+using NINA.Equipment.Equipment.MyTelescope;
+using NINA.Equipment.Interfaces;
+using NINA.Equipment.Interfaces.Mediator;
+using NINA.Equipment.Interfaces.ViewModel;
+using NINA.ViewModel.FlatWizard;
+using NINA.Equipment.Model;
+using NINA.Image.Interfaces;
+using NINA.Profile;
+using NINA.Profile.Interfaces;
+using NINA.Sequencer.SequenceItem.FlatDevice;
+using NINA.WPF.Base.Interfaces.Mediator;
+using NUnit.Framework;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
+    [TestFixture]
+    public class TwilightSkyFlatSessionTest {
+        private static readonly DateTime Anchor = new(2026, 9, 20, 20, 0, 0, DateTimeKind.Utc);
+        private NINA.Profile.Profile profile;
+        private Mock<IProfileService> profiles;
+        private Mock<IImagingMediator> imaging;
+        private Mock<IConfirmedImageSave> saves;
+        private Mock<ITelescopeMediator> telescope;
+        private Mock<IDomeMediator> dome;
+        private Mock<IDomeFollower> follower;
+        private Mock<IFilterWheelMediator> wheel;
+        private FilterWheelInfo wheelInfo;
+        private TelescopeInfo mount;
+        private DomeInfo enclosure;
+        private SafetyMonitorInfo monitor;
+        private Mock<Func<CancellationToken, bool>> confirmOpenShutter;
+        private Clock clock;
+        private SkyFlatSessionOptions options;
+        private SkyFlatSessionController controller;
+        private readonly List<CaptureSequence> captured = [];
+        private Func<CaptureSequence, double> mean;
+
+        private sealed class Clock : TimeProvider {
+            public DateTime Utc = Anchor;
+
+            public override DateTimeOffset GetUtcNow() => new(Utc);
+
+            public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) {
+                Utc += dueTime;
+                return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+            }
+        }
+
+        [SetUp]
+        public void SetUp() {
+            captured.Clear();
+            clock = new Clock();
+            options = new() { AutomaticOrder = true };
+            profile = new NINA.Profile.Profile();
+            profile.AstrometrySettings.Latitude = 35;
+            profile.AstrometrySettings.Longitude = -105;
+            profiles = new Mock<IProfileService>();
+            profiles.SetupGet(p => p.ActiveProfile).Returns(profile);
+            wheelInfo = new FilterWheelInfo { DeviceId = "wheel" };
+            wheel = new Mock<IFilterWheelMediator>();
+            wheel.Setup(w => w.GetInfo()).Returns(wheelInfo);
+            wheel.Setup(w => w.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>()))
+                .ReturnsAsync((FilterInfo filter, CancellationToken token, IProgress<ApplicationStatus> _) => wheelInfo.SelectedFilter = filter);
+            var camera = Mock.Of<ICameraMediator>(c => c.GetInfo() == new CameraInfo {
+                Connected = true, DeviceId = "camera", DefaultGain = -1, DefaultOffset = -1, ExposureResolution = 0.1
+            });
+            mount = new TelescopeInfo();
+            telescope = new Mock<ITelescopeMediator>();
+            telescope.Setup(t => t.GetInfo()).Returns(mount);
+            enclosure = new DomeInfo();
+            dome = new Mock<IDomeMediator>();
+            dome.Setup(d => d.GetInfo()).Returns(enclosure);
+            follower = new Mock<IDomeFollower>();
+            var guider = Mock.Of<IGuiderMediator>(g => g.GetInfo() == new GuiderInfo());
+            monitor = new SafetyMonitorInfo();
+            var safety = Mock.Of<ISafetyMonitorMediator>(s => s.GetInfo() == monitor);
+            confirmOpenShutter = new Mock<Func<CancellationToken, bool>>(MockBehavior.Strict);
+
+            mean = _ => 32768;
+            imaging = new Mock<IImagingMediator>();
+            imaging.Setup(i => i.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<string>()))
+                .ReturnsAsync((CaptureSequence sequence, CancellationToken token, IProgress<ApplicationStatus> _, string target) => {
+                    captured.Add(sequence);
+                    clock.Utc = clock.Utc.AddSeconds(sequence.ExposureTime + 1);
+                    return SkyFlatTest.CreateExposureData(mean(sequence));
+                });
+
+            var saving = new Mock<IImageSaveMediator>();
+            saves = saving.As<IConfirmedImageSave>();
+            controller = new SkyFlatSessionController(profiles.Object, camera, imaging.Object, saving.Object, wheel.Object,
+                telescope.Object, dome.Object, follower.Object, guider, safety) {
+                ConfirmOpenShutter = confirmOpenShutter.Object,
+                Clock = clock,
+                Altitude = (time, _) => -5 + (options.Dawn ? 30 : -30) * Math.Sin((time - Anchor).TotalHours * Math.PI / 12)
+            };
+        }
+
+        [TearDown]
+        public void TearDown() => profile.Dispose();
+
+        private SkyFlatSettings History => ((IHasSkyFlatSettings)profile.FlatWizardSettings).SkyFlats;
+
+        private SkyFlatFilter AddFilter(string name, FilterType? hint) {
+            wheelInfo.Connected = true;
+            var filters = profile.FilterWheelSettings.FilterWheelFilters;
+            var filter = new FilterInfo { Name = name, Position = (short)filters.Count, FilterType = hint };
+            filters.Add(filter);
+            return new SkyFlatFilter { Name = name, FilterId = filter.SkyFlatId, Minimum = 1, Maximum = 10, Count = 1 };
+        }
+
+        private Task<string> Run(SkyFlatFilter[] rows, SkyFlatRun? progress = null, CancellationToken token = default) =>
+            controller.Run(options, rows, progress ?? new(), "twilight", "clear", null, null, token);
+
+        [TestCase(false, "third", "unclassified", "first")]
+        [TestCase(true, "first", "unclassified", "third")]
+        public async Task TypeHintsChooseFirstProbesInBothDirections(bool dawn, string first, string second, string third) {
+            options.Dawn = dawn;
+            var clear = AddFilter("first", FilterType.Luminance);
+            var narrow = AddFilter("third", FilterType.Narrowband);
+            var unknown = AddFilter("unclassified", null);
+            await Run([clear, narrow, unknown]);
+            captured.Select(x => x.FilterType.Name).Should().Equal(first, second, third);
+            History.Observations.Select(x => x.Note).Should().OnlyContain(x => x == "clear");
+            History.Observations.Should().HaveCount(3);
+            controller.Forecast(options, [clear]).Single().Nights.Should().Be(1);
+        }
+
+        [Test]
+        public async Task DelayedSaveFailurePreservesOutstandingQuotaOnRetry() {
+            var row = new SkyFlatFilter { Count = 2 };
+            var run = new SkyFlatRun();
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            saves.SetupSequence(s => s.SaveAndWait(It.IsAny<IImageData>(), It.IsAny<Task<IRenderedImage>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask).Returns(() => {
+                    started.SetResult();
+                    return write.Task;
+                }).Returns(Task.CompletedTask);
+
+            var session = Run([row], run);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            row.Saved.Should().Be(1);
+            session.IsCompleted.Should().BeFalse();
+            write.SetException(new IOException("disk unavailable"));
+            Func<Task> finish = () => session;
+            await finish.Should().ThrowAsync<IOException>();
+            History.Observations.Should().ContainSingle();
+            await Run([row], run);
+            row.Saved.Should().Be(2);
+            History.Observations.Should().HaveCount(2);
+            captured.Should().HaveCount(3);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ConfirmedAdverseBoundaryEndsWithPartialQuota(bool dawn) {
+            options.Dawn = dawn;
+            mean = _ => dawn ? 65535 : 0;
+            var row = new SkyFlatFilter { Count = 4, Minimum = 1, Maximum = 1 };
+            var summary = await Run([row]);
+            summary.Should().Contain("0/4");
+            captured.Should().HaveCount(2);
+            row.Saved.Should().Be(0);
+            (History.Observations[1].StartUtc - History.Observations[0].StartUtc).TotalSeconds.Should().BeGreaterThanOrEqualTo(15);
+        }
+
+        [Test]
+        public void UnmeasuredWindowUsesTheLocalizedUnknownLabel() {
+            var forecast = controller.Forecast(options, [new SkyFlatFilter()]).Single();
+            var unknown = NINA.Core.Locale.Loc.Instance["LblFlatDeviceUnknown"];
+            forecast.Opening.Should().Be(unknown);
+            forecast.Closing.Should().Be(unknown);
+            forecast.Basis.Should().Be(unknown);
+        }
+
+        [Test]
+        public async Task ReclassifiedOpaqueRowIsIgnoredInSavedSessionsAndForecasts() {
+            var blocked = AddFilter("arbitrary A", FilterType.Broadband);
+            var clear = AddFilter("opaque by name only", FilterType.Luminance);
+            profile.FlatWizardSettings.FlatCount = 1;
+            var item = new TwilightSkyFlatSession(controller);
+            item.RefreshFilters();
+            profile.FilterWheelSettings.FilterWheelFilters[0].FilterType = FilterType.Opaque;
+
+            controller.Forecast(options, [blocked, clear]).Select(x => x.FilterId).Should().Equal(clear.FilterId);
+            await item.Execute(null, CancellationToken.None);
+            History.Observations.Should().OnlyContain(x => x.FilterId == clear.FilterId);
+            captured.Should().ContainSingle();
+            item.RefreshFilters();
+            item.Filters.Select(x => x.FilterId).Should().Equal(clear.FilterId);
+
+            profile.FilterWheelSettings.FilterWheelFilters[1].FilterType = FilterType.Opaque;
+            item.ResetProgress();
+            Func<Task> run = () => item.Execute(null, CancellationToken.None);
+            await run.Should().ThrowAsync<SequenceItemSkippedException>();
+            item.RefreshFilters();
+            item.Filters.Should().BeEmpty();
+            captured.Should().ContainSingle();
+        }
+
+        [Test]
+        public async Task DisjointFilterWindowsCanReopenWithinOneSession() {
+            var later = AddFilter("later", FilterType.Luminance);
+            var now = AddFilter("now", FilterType.Narrowband);
+            options.AutomaticOrder = false;
+            mean = seq => seq.FilterType.Name == "later" && clock.Utc < Anchor.AddSeconds(15) ? 65535 : 32768;
+            await Run([later, now]);
+            captured.Select(x => x.FilterType.Name).Should().Equal("later", "now", "later");
+            History.Observations.Count(x => x.Outcome == SkyFlatOutcome.Accepted).Should().Be(2);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task SlewCompletesBeforeAnyProbeAndFailureStopsSession(bool native) {
+            options.AutomaticPointing = true;
+            mount.Connected = true;
+            mount.CanSlewAltAz = native;
+            var slew = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            telescope.Setup(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>())).Returns(slew.Task);
+            telescope.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>())).Returns(slew.Task);
+            var session = Run([new SkyFlatFilter { Count = 1 }]);
+            captured.Should().BeEmpty();
+            session.IsCompleted.Should().BeFalse();
+            slew.SetResult(false);
+            Func<Task> finish = () => session;
+            await finish.Should().ThrowAsync<SequenceEntityFailedException>();
+            telescope.Verify(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()), native ? Times.Once() : Times.Never());
+            captured.Should().BeEmpty();
+        }
+
+        private void ConfigureParkedMount() {
+            options.AutomaticPointing = true;
+            options.UnparkBeforeSlew = true;
+            options.OfferToOpenShutter = true;
+            mount.Connected = true;
+            mount.AtPark = true;
+            mount.CanSlewAltAz = true;
+            enclosure.Connected = true;
+            enclosure.CanSetShutter = true;
+            enclosure.ShutterStatus = ShutterState.ShutterClosed;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task FirstSlewWaitsForConfirmedShutterAndUnpark(bool monitorConnected) {
+            ConfigureParkedMount();
+            monitor.Connected = monitorConnected;
+            monitor.IsSafe = monitorConnected;
+            var actions = new List<string>();
+            confirmOpenShutter.Setup(p => p(It.IsAny<CancellationToken>())).Returns(() => {
+                actions.Add("confirm");
+                return true;
+            });
+            dome.Setup(d => d.OpenShutter(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                actions.Add("open");
+                enclosure.ShutterStatus = ShutterState.ShutterOpen;
+                return true;
+            });
+            telescope.Setup(t => t.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                actions.Add("unpark");
+                mount.AtPark = false;
+                return true;
+            });
+            telescope.Setup(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((TopocentricCoordinates target, CancellationToken _) => {
+                    actions.Add("slew");
+                    mount.Altitude = target.Altitude.Degree;
+                    mount.Azimuth = target.Azimuth.Degree;
+                    return true;
+                });
+
+            await Run([new SkyFlatFilter { Count = 2 }]);
+            actions.Should().Equal("confirm", "open", "unpark", "slew");
+            captured.Should().HaveCount(2);
+        }
+
+        [TestCase(false, true, true, ShutterState.ShutterClosed)]
+        [TestCase(true, false, true, ShutterState.ShutterClosed)]
+        [TestCase(true, true, false, ShutterState.ShutterClosed)]
+        [TestCase(true, true, true, ShutterState.ShutterClosing)]
+        [TestCase(true, true, true, ShutterState.ShutterOpening)]
+        [TestCase(true, true, true, ShutterState.ShutterError)]
+        public async Task UnavailableShutterOrDisabledOptionBlocksParkedSlew(bool unpark, bool offer, bool controllable, ShutterState state) {
+            ConfigureParkedMount();
+            options.UnparkBeforeSlew = unpark;
+            options.OfferToOpenShutter = offer;
+            enclosure.CanSetShutter = controllable;
+            enclosure.ShutterStatus = state;
+
+            Func<Task> run = () => Run([new SkyFlatFilter()]);
+            await run.Should().ThrowAsync<SequenceEntityFailedException>();
+            VerifyNoMotion();
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public async Task UnsafeConditionsOrShutterInterlocksPreventPrompt(bool requireMonitor, bool requirePark) {
+            ConfigureParkedMount();
+            profile.DomeSettings.RefuseUnsafeShutterOpenSansSafetyDevice = requireMonitor;
+            profile.DomeSettings.RefuseUnsafeShutterMove = requirePark;
+            monitor.Connected = !requireMonitor;
+            monitor.IsSafe = requirePark;
+            mount.AtPark = !requirePark;
+
+            Func<Task> run = () => Run([new SkyFlatFilter()]);
+            await run.Should().ThrowAsync<SequenceEntityFailedException>();
+            VerifyNoMotion();
+        }
+
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public async Task DeclineOrUnsafeAnswerBlocksShutterAndMount(bool answer, bool stillSafe) {
+            ConfigureParkedMount();
+            monitor.Connected = true;
+            monitor.IsSafe = true;
+            confirmOpenShutter.Setup(p => p(It.IsAny<CancellationToken>())).Returns(() => {
+                monitor.IsSafe = stillSafe;
+                return answer;
+            });
+
+            Func<Task> run = () => Run([new SkyFlatFilter()]);
+            await run.Should().ThrowAsync<SequenceEntityFailedException>();
+            confirmOpenShutter.Verify(p => p(It.IsAny<CancellationToken>()), Times.Once);
+            VerifyNoMotion();
+        }
+
+        private void VerifyNoMotion() {
+            dome.Verify(d => d.OpenShutter(It.IsAny<CancellationToken>()), Times.Never);
+            telescope.Verify(t => t.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            VerifyNoSlew();
+        }
+
+        private void VerifyNoSlew() {
+            telescope.Verify(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()), Times.Never);
+            telescope.Verify(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()), Times.Never);
+            captured.Should().BeEmpty();
+        }
+
+        [TestCase(false, true, true)]
+        [TestCase(true, false, true)]
+        [TestCase(true, true, false)]
+        public async Task ShutterFailureOrUnsafeWeatherAfterOpeningPreventsUnpark(bool succeeded, bool opened, bool safe) {
+            ConfigureParkedMount();
+            monitor.Connected = true;
+            monitor.IsSafe = true;
+            confirmOpenShutter.Setup(p => p(It.IsAny<CancellationToken>())).Returns(true);
+            dome.Setup(d => d.OpenShutter(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                monitor.IsSafe = safe;
+                enclosure.ShutterStatus = opened ? ShutterState.ShutterOpen : ShutterState.ShutterClosed;
+                return succeeded;
+            });
+
+            Func<Task> run = () => Run([new SkyFlatFilter()]);
+            await run.Should().ThrowAsync<SequenceEntityFailedException>();
+            dome.Verify(d => d.OpenShutter(It.IsAny<CancellationToken>()), Times.Once);
+            telescope.Verify(t => t.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            VerifyNoSlew();
+        }
+
+        [TestCase(false, false, true)]
+        [TestCase(true, true, true)]
+        [TestCase(true, false, false)]
+        public async Task FailedUnparkOrUnsafeWeatherAfterUnparkingPreventsSlew(bool succeeded, bool parked, bool safe) {
+            ConfigureParkedMount();
+            monitor.Connected = true;
+            monitor.IsSafe = true;
+            enclosure.ShutterStatus = ShutterState.ShutterOpen;
+            telescope.Setup(t => t.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                mount.AtPark = parked;
+                monitor.IsSafe = safe;
+                return succeeded;
+            });
+
+            Func<Task> run = () => Run([new SkyFlatFilter()]);
+            await run.Should().ThrowAsync<SequenceEntityFailedException>();
+            telescope.Verify(t => t.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
+            VerifyNoSlew();
+        }
+
+        [Test]
+        public async Task CurrentPointingIgnoresAutomaticUnparkAndShutterOptions() {
+            ConfigureParkedMount();
+            options.AutomaticPointing = false;
+            enclosure.Connected = false;
+
+            await Run([new SkyFlatFilter { Count = 1 }]);
+            captured.Should().ContainSingle();
+            telescope.Verify(t => t.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+
+            options.Dither = true;
+            Func<Task> dither = () => Run([new SkyFlatFilter()]);
+            await dither.Should().ThrowAsync<SequenceEntityFailedException>();
+            captured.Should().ContainSingle();
+            confirmOpenShutter.VerifyNoOtherCalls();
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task LaterParkOrShutterClosureStopsTheSession(bool parked) {
+            ConfigureParkedMount();
+            mount.AtPark = false;
+            enclosure.ShutterStatus = ShutterState.ShutterOpen;
+            telescope.Setup(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            mean = _ => {
+                mount.AtPark = parked;
+                enclosure.ShutterStatus = parked ? ShutterState.ShutterOpen : ShutterState.ShutterClosed;
+                return 32768;
+            };
+
+            Func<Task> run = () => Run([new SkyFlatFilter { Count = 2 }]);
+            await run.Should().ThrowAsync<SequenceEntityFailedException>();
+            dome.Verify(d => d.OpenShutter(It.IsAny<CancellationToken>()), Times.Never);
+            telescope.Verify(t => t.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            captured.Should().ContainSingle();
+        }
+
+        [Test]
+        public async Task CancelledShutterPromptCannotAuthorizeMotion() {
+            ConfigureParkedMount();
+            using var cancel = new CancellationTokenSource();
+            confirmOpenShutter.Setup(p => p(It.IsAny<CancellationToken>())).Returns((CancellationToken token) => {
+                cancel.Cancel();
+                token.IsCancellationRequested.Should().BeTrue();
+                return true;
+            });
+
+            Func<Task> run = () => Run([new SkyFlatFilter()], token: cancel.Token);
+            await run.Should().ThrowAsync<OperationCanceledException>();
+            VerifyNoMotion();
+        }
+
+        [Test]
+        public async Task MisalignedFollowingDomePreventsExposureAtCurrentPointing() {
+            enclosure.Connected = true;
+            enclosure.CanSetAzimuth = true;
+            dome.SetupGet(d => d.IsFollowingScope).Returns(true);
+            var aligning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            dome.Setup(d => d.WaitForDomeSynchronization(It.IsAny<CancellationToken>())).Returns(aligning.Task);
+            var session = Run([new SkyFlatFilter()]);
+            captured.Should().BeEmpty();
+            session.IsCompleted.Should().BeFalse();
+            aligning.SetResult();
+            Func<Task> finish = () => session;
+            await finish.Should().ThrowAsync<SequenceEntityFailedException>();
+            captured.Should().BeEmpty();
+        }
+
+        [Test]
+        public async Task InterruptedSessionCannotResumeAgainstAnotherProfile() {
+            var run = new SkyFlatRun();
+            var row = new SkyFlatFilter { Count = 1 };
+            await Run([row], run);
+            profile.Id = Guid.NewGuid();
+            Func<Task> resume = () => Run([row], run);
+            await resume.Should().ThrowAsync<SequenceEntityFailedException>();
+            captured.Should().ContainSingle();
+        }
+
+        [Test]
+        public async Task TrainingAndStableFilterIdentitySurviveProfileSerialization() {
+            var row = AddFilter("my filter", FilterType.Broadband);
+            await Run([row]);
+            T RoundTrip<T>(T value) {
+                using var stream = new MemoryStream();
+                var serializer = new DataContractSerializer(typeof(T));
+                serializer.WriteObject(stream, value);
+                stream.Position = 0;
+                return (T)serializer.ReadObject(stream)!;
+            }
+
+            History.UnparkBeforeSlew = true;
+            History.OfferToOpenShutter = true;
+            var restored = RoundTrip((FlatWizardSettings)profile.FlatWizardSettings);
+            restored.SkyFlats.UnparkBeforeSlew.Should().BeTrue();
+            restored.SkyFlats.OfferToOpenShutter.Should().BeTrue();
+            restored.SkyFlats.Observations.Should().Equal(History.Observations);
+            restored.SkyFlats.LowerSunAltitude.Should().Be(-12);
+            var f = RoundTrip(profile.FilterWheelSettings.FilterWheelFilters.Single());
+            f.Name = "new name";
+            f.SkyFlatId.Should().Be(row.FilterId);
+            f.FilterType.Should().Be(FilterType.Broadband);
+            var wheelSettings = (FilterWheelSettings)profile.FilterWheelSettings;
+            wheelSettings.UseOpaqueFilterForDarkAndBias.Should().BeFalse();
+            wheelSettings.UseOpaqueFilterForDarkAndBias = true;
+            wheelSettings.FilterWheelFilters[0].FilterType = FilterType.Opaque;
+            var restoredWheel = RoundTrip(wheelSettings);
+            restoredWheel.UseOpaqueFilterForDarkAndBias.Should().BeTrue();
+            restoredWheel.FilterWheelFilters.Single().IsOpaque.Should().BeTrue();
+
+            restored.SkyFlats.Forget(f.SkyFlatId);
+            restored.SkyFlats.Observations.Should().BeEmpty();
+        }
+
+        [Test]
+        public void SequenceCloneAndResetUseFreshCountsAndIndependentOptions() {
+            var item = new TwilightSkyFlatSession(controller);
+            item.RefreshFilters();
+            item.Filters[0].Saved = 5;
+            item.Options.Dawn = true;
+            item.Options.UnparkBeforeSlew = true;
+            item.Options.OfferToOpenShutter = true;
+            var clone = (TwilightSkyFlatSession)item.Clone();
+            clone.Options.Dawn.Should().BeTrue();
+            clone.Options.UnparkBeforeSlew.Should().BeTrue();
+            clone.Options.OfferToOpenShutter.Should().BeTrue();
+            clone.Options.Should().NotBeSameAs(item.Options);
+            clone.Filters[0].Saved.Should().Be(0);
+            clone.RunProgress.Id.Should().NotBe(item.RunProgress.Id);
+            item.ResetProgress();
+            item.Filters[0].Saved.Should().Be(0);
+        }
+
+        [Test, NonParallelizable]
+        public async Task WizardAndSequencerUseTheSameFilterChoicesAndTraining() {
+            AddFilter("opaque", FilterType.Narrowband);
+            AddFilter("clear", FilterType.Luminance);
+            AddFilter("light blocker", FilterType.Opaque);
+            foreach (var filter in profile.FilterWheelSettings.FilterWheelFilters) {
+                filter.FlatWizardFilterSettings = new FlatWizardFilterSettings { MinFlatExposureTime = 1, MaxFlatExposureTime = 10 };
+            }
+
+            profile.FlatWizardSettings.FlatCount = 1;
+            mount.Connected = true;
+            mount.CanSlewAltAz = true;
+            telescope.Setup(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((TopocentricCoordinates target, CancellationToken _) => {
+                    mount.Azimuth = target.Azimuth.Degree;
+                    mount.Altitude = target.Altitude.Degree;
+                    return true;
+                });
+            History.AutomaticOrder = true;
+            var directory = Directory.CreateTempSubdirectory();
+            profile.ImageFileSettings.FilePath = directory.FullName;
+            var panel = new Mock<IFlatDeviceMediator>();
+            using var wizard = new FlatWizardVM(profiles.Object, Mock.Of<IImagingVM>(), Mock.Of<ICameraMediator>(), wheel.Object,
+                telescope.Object, panel.Object, Mock.Of<IImageGeometryProvider>(), Mock.Of<IApplicationStatusMediator>(),
+                Mock.Of<IMyMessageBoxVM>(), null!, Mock.Of<IImageSaveMediator>(), null!, controller);
+            wizard.FlatWizardMode = FlatWizardMode.SKYFLAT;
+            wizard.MultiFilterTab = 1;
+            wizard.FilterInfos.Select(f => f.Name).Should().Equal("opaque", "clear");
+            var blocker = profile.FilterWheelSettings.FilterWheelFilters.Last();
+            blocker.FilterType = null;
+            wizard.FilterInfos.Should().Contain(blocker);
+            blocker.FilterType = FilterType.Opaque;
+            wizard.FilterInfos.Should().NotContain(blocker);
+            foreach (var row in wizard.Filters) {
+                row.IsChecked = true;
+            }
+
+            try {
+                (await wizard.StartFlatMagic(wizard.Filters, new Nito.AsyncEx.PauseTokenSource().Token)).Should().BeTrue();
+                var evening = History.Observations.ToArray();
+                evening.Should().OnlyContain(x => x.AutomaticPointing);
+                telescope.Verify(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()), Times.Once);
+                evening.Select(x => x.FilterName).Should().Equal("opaque", "clear");
+                wizard.SkySessionResult.Should().Contain("1/1");
+                wizard.SkyForecast.Should().HaveCount(2).And.OnlyContain(row => row.Nights == 1);
+                History.AutomaticPointing.Should().BeFalse();
+                panel.Invocations.Select(x => x.Method.Name).Should().OnlyContain(x => x == "RegisterConsumer");
+
+                foreach (var sample in evening) {
+                    History.Forget(sample.FilterId);
+                }
+
+                clock.Utc = Anchor;
+                var item = new TwilightSkyFlatSession(controller);
+                item.RefreshFilters();
+                await item.Execute(null, CancellationToken.None);
+                History.Observations.Select(x => (x.FilterId, x.Exposure, x.Mean, x.Outcome))
+                    .Should().Equal(evening.Select(x => (x.FilterId, x.Exposure, x.Mean, x.Outcome)));
+            } finally {
+                directory.Delete(true);
+            }
+        }
+
+        [Test]
+        public async Task CurrentSessionMeasurementsOverrideEarlierThroughputEstimates() {
+            var row = AddFilter("same glass", FilterType.Broadband);
+            await Run([row]);
+            var seed = History.Observations.Single();
+            var prior = Guid.NewGuid();
+            var current = Guid.NewGuid();
+            var samples = Enumerable.Range(0, 4).Select(i => seed with {
+                SessionId = prior, StartUtc = Anchor.AddDays(-1).AddMinutes(i),
+                SolarAltitude = -i, Exposure = Math.Exp(0.6 * i)
+            }).Append(seed with { SessionId = current, SolarAltitude = -2, Exposure = 8 });
+            var fit = SkyFlatPrediction.Fit(samples, current);
+            fit.Slope.Should().BeApproximately(-0.6, 1e-6);
+            fit.At(-2).Should().BeApproximately(8, 0.01);
+            fit.At(-3).Should().BeGreaterThan(8);
+        }
+
+        [Test]
+        public async Task WindowEdgeRequiresTwoLimitReadingsAndAnAcceptedFlat() {
+            var row = new SkyFlatFilter { Count = 1 };
+            await Run([row]);
+            var flat = History.Observations.Single();
+            var limit = flat with { StartUtc = Anchor.AddMinutes(1), SolarAltitude = -6, Outcome = SkyFlatOutcome.TooDim, Exposure = flat.Maximum };
+            var repeat = limit with { StartUtc = Anchor.AddMinutes(2), SolarAltitude = -7 };
+            SkyFlatPrediction.ObservedEdge([flat, limit], false).Should().BeNull();
+            SkyFlatPrediction.ObservedEdge([flat, limit, repeat], false).Should().Be((-6d, flat.SolarAltitude));
+            SkyFlatPrediction.ObservedEdge([flat, limit, repeat], true).Should().BeNull();
+        }
+
+        [Test]
+        public void AntisolarAzimuthMatchesPublishedSolarPositionExample() {
+            // Reda & Andreas, NREL/TP-560-34302, Appendix A.5. UTC = 12:30:30 MST + 7 h.
+            // https://www.osti.gov/biblio/15003974
+            var utc = new DateTime(2003, 10, 17, 19, 30, 30, DateTimeKind.Utc);
+            var site = new ObserverInfo { Latitude = 39.742476, Longitude = -105.1786, Elevation = 1830.14 };
+            var target = TwilightFlatWindow.Pointing(utc, site, 75);
+            target.Azimuth.Degree.Should().BeApproximately(194.34024 - 180, 0.05);
+            target.Altitude.Degree.Should().Be(75);
+        }
+
+        [Test]
+        public void SavedSequenceJsonKeepsCountsAndSelectedOccurrence() {
+            AddFilter("slot 1", null);
+            var original = new TwilightSkyFlatSession(controller);
+            original.RefreshFilters();
+            original.Filters[0].Saved = 3;
+            original.Options.Dawn = true;
+            original.Options.UnparkBeforeSlew = true;
+            original.Options.OfferToOpenShutter = true;
+            original.RunProgress.Window = new TwilightFlatWindow(Anchor, Anchor.AddMinutes(30), true);
+            var restored = new TwilightSkyFlatSession(controller);
+            JsonConvert.PopulateObject(JsonConvert.SerializeObject(original), restored);
+            restored.Filters.Should().ContainSingle();
+            restored.Filters[0].Saved.Should().Be(3);
+            restored.Filters[0].FilterId.Should().Be(original.Filters[0].FilterId);
+            restored.Options.Dawn.Should().BeTrue();
+            restored.Options.UnparkBeforeSlew.Should().BeTrue();
+            restored.Options.OfferToOpenShutter.Should().BeTrue();
+            restored.RunProgress.Id.Should().Be(original.RunProgress.Id);
+            restored.RunProgress.Window.Should().Be(original.RunProgress.Window);
+        }
+
+        [Test]
+        public void LegacyProfileSectionsGetConservativeDefaultsAndAnIdentity() {
+            static T LoadLegacy<T>(T value, params string[] additions) {
+                var serializer = new DataContractSerializer(typeof(T));
+                using var stream = new MemoryStream();
+                serializer.WriteObject(stream, value);
+                stream.Position = 0;
+                var xml = XDocument.Load(stream);
+                xml.Descendants().Where(e => additions.Contains(e.Name.LocalName)).Remove();
+                using var reader = xml.CreateReader();
+                return (T)serializer.ReadObject(reader)!;
+            }
+
+            var settings = LoadLegacy((FlatWizardSettings)profile.FlatWizardSettings, "SkyFlats").SkyFlats;
+            settings.AutomaticOrder.Should().BeFalse();
+            settings.AutomaticPointing.Should().BeFalse();
+            settings.UnparkBeforeSlew.Should().BeFalse();
+            settings.OfferToOpenShutter.Should().BeFalse();
+            settings.Observations.Should().BeEmpty();
+            var filter = LoadLegacy(new FilterInfo { Name = "custom", FilterType = FilterType.Opaque }, "SkyFlatId", "FilterType");
+            filter.SkyFlatId.Should().NotBeEmpty();
+            filter.FilterType.Should().BeNull();
+        }
+
+        [Test]
+        public async Task PauseCrossingTheSolarLimitCannotOpenAnotherShutter() {
+            var row = new SkyFlatFilter { Count = 1 };
+            var result = await controller.Run(options, [row], new(), "test", string.Empty, null, null, CancellationToken.None, _ => {
+                clock.Utc = Anchor.AddHours(8);
+                return Task.CompletedTask;
+            });
+            result.Should().Contain("0/1");
+            captured.Should().BeEmpty();
+        }
+
+        [Test]
+        public void PartialPolarWindowEndsAtTurningPointAndAbsentWindowTerminates() {
+            double Sun(DateTime t) => -2 - 3 * Math.Sin((t - Anchor).TotalHours * Math.PI / 12);
+            var window = TwilightFlatWindow.Find(Anchor, false, -12, 0, Sun);
+            window.StartUtc.Should().Be(Anchor);
+            window.EndUtc.Should().BeCloseTo(Anchor.AddHours(6), TimeSpan.FromSeconds(2));
+            window.Crossing(-7, Sun).Should().BeNull();
+            TwilightFlatWindow.Find(Anchor, false, -15, -10, Sun).Should().BeNull();
+            TwilightFlatWindow.Separation(359, 0, 1, 0).Should().BeApproximately(2, 1e-8);
+        }
+    }
+}

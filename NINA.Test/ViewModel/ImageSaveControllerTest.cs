@@ -33,8 +33,9 @@ namespace NINA.Test.ViewModel {
     [TestFixture]
     public class ImageSaveControllerTest {
 
-        [Test]
-        public async Task SaveFailure_RaisesImageSaveFailedEventAfterRetries() {
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task SaveFailure_RaisesImageSaveFailedEventAfterRetries(bool waitForSave) {
             Mock<IProfileService> profileService = new Mock<IProfileService>();
             Mock<IImageSaveMediator> imageSaveMediator = new Mock<IImageSaveMediator>();
             Mock<IApplicationStatusMediator> applicationStatusMediator = new Mock<IApplicationStatusMediator>();
@@ -60,7 +61,12 @@ namespace NINA.Test.ViewModel {
             };
 
             try {
-                await sut.Enqueue(imageData.Object, Task.FromResult(renderedImage.Object), default, CancellationToken.None);
+                if (waitForSave) {
+                    Func<Task> save = () => sut.SaveAndWait(imageData.Object, Task.FromResult(renderedImage.Object), default, CancellationToken.None);
+                    await save.Should().ThrowAsync<AggregateException>();
+                } else {
+                    await sut.Enqueue(imageData.Object, Task.FromResult(renderedImage.Object), default, CancellationToken.None);
+                }
 
                 ImageSaveFailedEventArgs args = await failure.Task.WaitAsync(TimeSpan.FromSeconds(10));
 

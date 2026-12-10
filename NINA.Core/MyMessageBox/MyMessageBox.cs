@@ -15,6 +15,7 @@
 using NINA.Core.Utility;
 using NINA.Core.Utility.Extensions;
 using System;
+using System.Threading;
 using System.Windows;
 
 namespace NINA.Core.MyMessageBox {
@@ -99,6 +100,11 @@ namespace NINA.Core.MyMessageBox {
         }
 
         public static MessageBoxResult Show(string messageBoxText, string caption, MessageBoxButton button, MessageBoxResult defaultresult) {
+            return Show(messageBoxText, caption, button, defaultresult, CancellationToken.None);
+        }
+
+        public static MessageBoxResult Show(string messageBoxText, string caption, MessageBoxButton button, MessageBoxResult defaultresult, CancellationToken token) {
+            token.ThrowIfCancellationRequested();
             var dialogresult = defaultresult;
             dialogresult = Application.Current.Dispatcher.Invoke(() => {
                 var MyMessageBox = new MyMessageBox {
@@ -138,6 +144,9 @@ namespace NINA.Core.MyMessageBox {
                     Application.Current.MainWindow.Focus();
                 };
 
+                using var cancel = token.Register(() => win.Dispatcher.InvokeAsync(win.Close));
+                token.ThrowIfCancellationRequested();
+
                 mainwindow.Opacity = 0.8;
                 win.ShowDialog();
                 mainwindow.Opacity = 1;
@@ -160,6 +169,7 @@ namespace NINA.Core.MyMessageBox {
                     return defaultresult;
                 }
             });
+            token.ThrowIfCancellationRequested();
             return dialogresult;
         }
     }

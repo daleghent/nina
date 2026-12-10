@@ -31,6 +31,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Text;
+using NINA.Equipment.Model;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -300,6 +301,7 @@ namespace NINA.Sequencer.Container {
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             executionTask = Task.Run(async () => {
+                await using var series = OpaqueFilterSeries.Begin();
                 using (localCTS = CancellationTokenSource.CreateLinkedTokenSource(token)) {
                     try {
                         await Strategy.Execute(this, progress, localCTS.Token);

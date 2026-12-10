@@ -212,6 +212,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         }
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            GetSwitchFilterItem().CheckFlatFilter();
+
             var loop = GetIterations();
             if (loop.CompletedIterations >= loop.Iterations) {
                 Logger.Warning($"The Trained Flat Exposure progress is already complete ({loop.CompletedIterations}/{loop.Iterations}). The instruction will be skipped");
@@ -260,6 +262,11 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
         public override bool Validate() {
             var switchFilter = GetSwitchFilterItem();
+            if (switchFilter.UsesOpaqueFlatFilter()) {
+                Issues = [];
+                return true;
+            }
+
             var takeExposure = GetExposureItem();
             var setBrightness = GetSetBrightnessItem();
 

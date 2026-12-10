@@ -22,9 +22,12 @@ using NINA.Core.Model.Equipment;
 using NINA.Core.Utility;
 using NINA.Equipment.Equipment.MyFilterWheel;
 using NINA.Equipment.Interfaces.Mediator;
+using NINA.Equipment.Model;
 using NINA.Profile;
 using NINA.Profile.Interfaces;
 using NINA.Sequencer.Generators;
+using NINA.Sequencer.SequenceItem.Imaging;
+using NINA.ViewModel.Sequencer.SimpleSequence;
 using NINA.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -176,7 +179,37 @@ namespace NINA.Sequencer.SequenceItem.FilterWheel {
             }
         }
 
+        internal bool UsesOpaqueFlatFilter() {
+            var settings = profileService.ActiveProfile?.FilterWheelSettings;
+            if (string.IsNullOrEmpty(ComboBoxText) || ComboBoxText == NullFilterName) {
+                var wheel = filterWheelMediator.GetInfo();
+                return wheel?.Connected == true && CalibrationFilter.IsOpaque(settings, wheel.SelectedFilter);
+            }
+
+            var position = Xfilter;
+            var requested = settings?.FilterWheelFilters?.FirstOrDefault(f => f.Position == position);
+            return requested?.IsOpaque == true;
+        }
+
+        internal void CheckFlatFilter() {
+            if (UsesOpaqueFlatFilter()) {
+                throw new SequenceItemSkippedException(Loc.Instance["LblOpaqueFlatSkipped"]);
+            }
+        }
+
+        // Smart and Simple exposures own an implicit switch that is repeated by their loop.
+        // Standalone Switch Filter instructions always honor the observer's selection.
+        internal bool ManagedByDarkExposure => Parent switch {
+            SmartExposure smart => smart.GetSwitchFilter() == this && smart.GetTakeExposure().UsesOpaqueFilter,
+            ISimpleExposure simple => simple.GetSwitchFilter() == this && simple.GetTakeExposure() is TakeExposure { UsesOpaqueFilter: true },
+            _ => false
+        };
+
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if (ManagedByDarkExposure) {
+                return Task.CompletedTask;
+            }
+
             if (filterWheelMediator.GetInfo().Connected) {
                 if (ComboBoxText == NullFilterName) {
                     filter = filterWheelMediator.GetInfo().SelectedFilter;

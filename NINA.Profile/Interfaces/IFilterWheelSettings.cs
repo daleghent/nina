@@ -23,5 +23,8 @@ namespace NINA.Profile.Interfaces {
         string LastDeviceName { get; set; }
         bool DisableGuidingOnFilterChange { get; set; }
         bool Unidirectional { get; set; }
+
+        // Older implementations retain their existing capture behavior.
+        bool UseOpaqueFilterForDarkAndBias => false;
     }
 }

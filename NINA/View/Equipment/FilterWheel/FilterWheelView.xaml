@@ -27,6 +27,7 @@
         <Grid.RowDefinitions>
             <RowDefinition />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition />
@@ -440,6 +441,36 @@
                     </GridView>
                 </ListView.View>
             </ListView>
+        </GroupBox>
+
+        <GroupBox x:Name="TrainingPanel" Grid.Row="2" Grid.ColumnSpan="2" Header="{ns:Loc LblSkyFlatTraining}"
+                  DataContext="{DynamicResource ActiveProfile}"
+                  Visibility="{Binding HasItems, ElementName=TrainingGrid, Converter={StaticResource BooleanToVisibilityCollapsedConverter}}">
+            <GroupBox.Resources>
+                <local:SkyFlatHistoryConverter x:Key="HistoryRows" />
+            </GroupBox.Resources>
+            <DataGrid x:Name="TrainingGrid" MaxHeight="260" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"
+                      ToolTip="{ns:Loc LblSkyFlatHistoryTip}"
+                      ItemsSource="{Binding FlatWizardSettings.SkyFlats.Observations, Converter={StaticResource HistoryRows}}">
+                <DataGrid.ColumnHeaderStyle>
+                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                        <Setter Property="Padding" Value="6,3" />
+                    </Style>
+                </DataGrid.ColumnHeaderStyle>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="{ns:Loc LblDate}" Binding="{Binding LocalStart, StringFormat=g}" />
+                    <DataGridTextColumn Header="{ns:Loc LblSkyFlatTwilight}" Binding="{Binding Twilight}" />
+                    <DataGridTextColumn Header="{ns:Loc LblFilter}" Binding="{Binding Sample.FilterName}" />
+                    <DataGridTextColumn Header="{ns:Loc LblSkyFlatSavedExposures}" Binding="{Binding Exposures}" />
+                    <DataGridTextColumn Header="{ns:Loc LblSkyFlatObservedOpening}" Binding="{Binding Opening}" />
+                    <DataGridTextColumn Header="{ns:Loc LblSkyFlatObservedClosing}" Binding="{Binding Closing}" />
+                    <DataGridTextColumn Header="{ns:Loc LblSkyFlatNote}" Binding="{Binding Sample.Note}" />
+                    <DataGridTextColumn Header="{ns:Loc LblCamera}" Binding="{Binding Sample.Camera}" />
+                    <DataGridTextColumn Header="{ns:Loc LblBinning}" Binding="{Binding Binning}" />
+                    <DataGridTextColumn Header="{ns:Loc LblGain}" Binding="{Binding Sample.Gain}" />
+                    <DataGridTextColumn Header="{ns:Loc LblOffset}" Binding="{Binding Sample.Offset}" />
+                </DataGrid.Columns>
+            </DataGrid>
         </GroupBox>
     </Grid>
 </UserControl>

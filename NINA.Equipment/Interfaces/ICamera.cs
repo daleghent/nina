@@ -37,6 +37,7 @@ namespace NINA.Equipment.Interfaces {
         int CameraYSize { get; }
         double ExposureMin { get; }
         double ExposureMax { get; }
+        double ExposureResolution => double.NaN;
         short MaxBinX { get; }
         short MaxBinY { get; }
         double PixelSizeX { get; }

@@ -104,7 +104,7 @@
             SelectionChanged="FilterSelectionChanged"
             Text="{Binding Items[2].ComboBoxText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}">
             <ComboBox.Resources>
-                <CollectionViewSource x:Key="Filters" Source="{Binding Source={StaticResource ProfileService}, Path=ActiveProfile.FilterWheelSettings.FilterWheelFilters}" />
+                <CollectionViewSource x:Key="Filters" Filter="FlatFilterEligible" Source="{Binding Source={StaticResource ProfileService}, Path=ActiveProfile.FilterWheelSettings.FilterWheelFilters}" />
             </ComboBox.Resources>
             <ComboBox.ItemsSource>
                 <CompositeCollection>
@@ -629,6 +629,61 @@
                     <TextBlock VerticalAlignment="Center" Text="{Binding Conditions[0].Iterations}" />
                 </WrapPanel>
             </view:SequenceBlockView.SequenceItemProgressContent>
+        </view:SequenceBlockView>
+    </DataTemplate>
+    <DataTemplate x:Key="NINA.Sequencer.SequenceItem.FlatDevice.TwilightSkyFlatSession_Mini">
+        <mini:MiniSequenceItem>
+            <mini:MiniSequenceItem.SequenceItemProgressContent>
+                <TextBlock Text="{Binding Result}" TextWrapping="Wrap" />
+            </mini:MiniSequenceItem.SequenceItemProgressContent>
+        </mini:MiniSequenceItem>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type local:TwilightSkyFlatSession}">
+        <view:SequenceBlockView>
+            <view:SequenceBlockView.SequenceItemContent>
+                <StackPanel>
+                    <local:SkyFlatOptionsView HorizontalAlignment="Left" MinWidth="270" DataContext="{Binding Options}" />
+                    <Button ToolTip="{ns:Loc LblSkyFlatReloadTip}" Command="{Binding RefreshFiltersCommand}" Content="{ns:Loc LblSkyFlatReload}" />
+                    <DataGrid AutoGenerateColumns="False" CanUserAddRows="False" ItemsSource="{Binding Filters}">
+                        <DataGrid.ColumnHeaderStyle>
+                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                <Setter Property="ToolTip" Value="{Binding Column.(ToolTipService.ToolTip), RelativeSource={RelativeSource Self}}" />
+                                <Setter Property="Padding" Value="6,3" />
+                            </Style>
+                        </DataGrid.ColumnHeaderStyle>
+                        <DataGrid.CellStyle>
+                            <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                <Setter Property="ToolTip" Value="{Binding Column.(ToolTipService.ToolTip), RelativeSource={RelativeSource Self}}" />
+                            </Style>
+                        </DataGrid.CellStyle>
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="{ns:Loc LblEnabled}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatEnabledTip}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="{ns:Loc LblFilter}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatProfileFilterTip}" IsReadOnly="True" Binding="{Binding Name}" />
+                            <DataGridTextColumn Header="{ns:Loc LblFlatCount}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatCountTip}" Binding="{Binding Count}" />
+                            <DataGridTextColumn Header="{ns:Loc LblSkyFlatSaved}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatSavedTip}" IsReadOnly="True" Binding="{Binding Saved}" />
+                            <DataGridTextColumn Header="{ns:Loc LblSkyFlatMinimum}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatMinimumTip}" Binding="{Binding Minimum}" />
+                            <DataGridTextColumn Header="{ns:Loc LblSkyFlatMaximum}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatMaximumTip}" Binding="{Binding Maximum}" />
+                            <DataGridTextColumn Header="{ns:Loc LblSkyFlatTarget}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatTargetTip}" Binding="{Binding Target}" />
+                            <DataGridTextColumn Header="{ns:Loc LblSkyFlatBand}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatToleranceTip}" Binding="{Binding Tolerance}" />
+                            <DataGridTextColumn Header="{ns:Loc LblGain}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatGainTip}" Binding="{Binding Gain}" />
+                            <DataGridTextColumn Header="{ns:Loc LblOffset}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatOffsetTip}" Binding="{Binding Offset}" />
+                            <DataGridTextColumn Header="{ns:Loc LblSkyFlatBinX}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatBinXTip}" Binding="{Binding BinX}" />
+                            <DataGridTextColumn Header="{ns:Loc LblSkyFlatBinY}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatBinYTip}" Binding="{Binding BinY}" />
+                            <DataGridTextColumn Header="{ns:Loc LblSkyFlatModeIndex}" ToolTipService.ToolTip="{ns:Loc LblSkyFlatReadoutModeTip}" Binding="{Binding ReadoutMode}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock Text="{ns:Loc LblSkyFlatNote}" />
+                    <TextBox ToolTip="{ns:Loc LblSkyFlatNoteTip}" Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="{Binding Result}" TextWrapping="Wrap" />
+                </StackPanel>
+            </view:SequenceBlockView.SequenceItemContent>
         </view:SequenceBlockView>
     </DataTemplate>
 </ResourceDictionary>

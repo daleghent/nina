@@ -18,6 +18,8 @@ using NINA.Core.Model;
 using NINA.Core.Model.Equipment;
 using NINA.Core.Utility;
 using NINA.Equipment.Equipment.MyCamera;
+using NINA.Equipment.Equipment.MyFilterWheel;
+using NINA.Equipment.Equipment.MyGuider;
 using NINA.Equipment.Interfaces.Mediator;
 using NINA.Equipment.Model;
 using NINA.Image.ImageData;
@@ -26,6 +28,7 @@ using NINA.Profile;
 using NINA.Profile.Interfaces;
 using NINA.Sequencer;
 using NINA.Sequencer.SequenceItem.Imaging;
+using NINA.Sequencer.Container;
 using NINA.ViewModel.ImageHistory;
 using NINA.WPF.Base.Interfaces.Mediator;
 using NINA.WPF.Base.Interfaces.ViewModel;
@@ -55,6 +58,75 @@ namespace NINA.Test.Sequencer.SequenceItem.Imaging {
             imageSaveMediatorMock = new Mock<IImageSaveMediator>();
             historyMock = new Mock<IImageHistoryVM>();
             profileServiceMock = new Mock<IProfileService>();
+        }
+
+        [Test]
+        [NonParallelizable]
+        public async Task SequenceRestoresFilterAcrossDarkBiasLoopsAndBeforeTheNextInstruction() {
+            var clear = new FilterInfo("clear", 0, 3);
+            var opaque = new FilterInfo("slide", 0, 1) { FilterType = NINA.Core.Enum.FilterType.Opaque };
+            var settings = new FilterWheelSettings {
+                UseOpaqueFilterForDarkAndBias = true,
+                FilterWheelFilters = new ObserveAllCollection<FilterInfo>([clear, opaque])
+            };
+            profileServiceMock.SetupGet(p => p.ActiveProfile.FilterWheelSettings).Returns(settings);
+            profileServiceMock.SetupGet(p => p.ActiveProfile.ImageFileSettings.FilePath).Returns(TestContext.CurrentContext.TestDirectory);
+            cameraMediatorMock.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true });
+
+            var events = new List<string>();
+            var info = new FilterWheelInfo { Connected = true, SelectedFilter = clear };
+            var wheel = new Mock<IFilterWheelMediator>();
+            wheel.Setup(w => w.GetInfo()).Returns(info);
+            wheel.Setup(w => w.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>()))
+                .ReturnsAsync((FilterInfo filter, CancellationToken _, IProgress<ApplicationStatus> _) => {
+                    events.Add(filter.Name);
+                    return info.SelectedFilter = filter;
+                });
+
+            var image = new Mock<IExposureData>();
+            image.Setup(i => i.ToImageData(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Mock.Of<IImageData>());
+            imagingMediatorMock.Setup(i => i.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<string>()))
+                .Returns((CaptureSequence frame, CancellationToken token, IProgress<ApplicationStatus> progress, string _) =>
+                    OpaqueFilterSeries.Capture(frame.IsDarkSequence(), token, async () => {
+                        if (frame.IsDarkSequence()) {
+                            await CalibrationFilter.PrepareDark(frame, settings, wheel.Object, token, progress, profileServiceMock.Object);
+                        }
+
+                        events.Add(frame.ImageType + "/" + info.SelectedFilter.Name);
+                        return image.Object;
+                    }));
+
+            TakeExposure Frame(string type) => new(profileServiceMock.Object, cameraMediatorMock.Object, imagingMediatorMock.Object,
+                imageSaveMediatorMock.Object, historyMock.Object) { ImageType = type };
+
+            var many = new TakeManyExposures(profileServiceMock.Object, cameraMediatorMock.Object, imagingMediatorMock.Object,
+                imageSaveMediatorMock.Object, historyMock.Object) { Iterations = 2 };
+            many.GetTakeExposure().ImageType = CaptureSequence.ImageTypes.DARK;
+            var guider = Mock.Of<IGuiderMediator>(g => g.GetInfo() == new GuiderInfo { Connected = true });
+            profileServiceMock.SetupGet(p => p.ActiveProfile.GuiderSettings.SettleTimeout).Returns(0);
+            historyMock.SetupGet(h => h.ImageHistory).Returns([]);
+            var smart = new SmartExposure(profileServiceMock.Object, cameraMediatorMock.Object, imagingMediatorMock.Object,
+                imageSaveMediatorMock.Object, historyMock.Object, wheel.Object, guider, Mock.Of<ISafetyMonitorMediator>()) { Iterations = 2 };
+            smart.GetTakeExposure().ImageType = CaptureSequence.ImageTypes.BIAS;
+            var next = new Mock<NINA.Sequencer.SequenceItem.SequenceItem> { CallBase = true };
+            next.Setup(i => i.Execute(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => {
+                    events.Add("instruction/" + info.SelectedFilter.Name);
+                    return Task.CompletedTask;
+                });
+
+            var sequence = new SequentialContainer();
+            sequence.Add(many);
+            sequence.Add(smart);
+            sequence.Add(next.Object);
+            sequence.Add(Frame(CaptureSequence.ImageTypes.FLAT));
+            sequence.Add(Frame(CaptureSequence.ImageTypes.BIAS));
+            await sequence.Run(new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            events.Should().Equal("slide", "DARK/slide", "DARK/slide", "BIAS/slide", "BIAS/slide", "clear",
+                "instruction/clear", "FLAT/clear", "slide", "BIAS/slide", "clear");
         }
 
         [Test]

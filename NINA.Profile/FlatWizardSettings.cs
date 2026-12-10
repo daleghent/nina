@@ -22,7 +22,22 @@ namespace NINA.Profile {
 
     [Serializable()]
     [DataContract]
-    public class FlatWizardSettings : Settings, IFlatWizardSettings {
+    public class FlatWizardSettings : Settings, IFlatWizardSettings, IHasSkyFlatSettings {
+        private SkyFlatSettings skyFlats;
+
+        [DataMember]
+        public SkyFlatSettings SkyFlats {
+            get => skyFlats;
+            private set {
+                if (skyFlats != null) {
+                    skyFlats.PropertyChanged -= ChildChanged;
+                }
+
+                skyFlats = value ?? new SkyFlatSettings();
+                skyFlats.PropertyChanged += ChildChanged;
+                RaisePropertyChanged();
+            }
+        }
 
         [OnDeserializing]
         public void OnDeserializing(StreamingContext context) {
@@ -30,6 +45,7 @@ namespace NINA.Profile {
         }
 
         protected override void SetDefaultValues() {
+            SkyFlats = new SkyFlatSettings();
             flatCount = 10;
             histogramTolerance = 0.1;
             histogramMeanTarget = 0.5;

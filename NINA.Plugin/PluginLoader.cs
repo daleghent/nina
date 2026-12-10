@@ -578,8 +578,13 @@ namespace NINA.Plugin {
             }
         }
 
+        public NINA.Sequencer.SequenceItem.FlatDevice.SkyFlatSessionController SkyFlatSessions { get; set; }
+
         private CompositionContainer GetContainer(ComposablePartCatalog catalog) {
             var container = new CompositionContainer(catalog, CompositionOptions.DisableSilentRejection | CompositionOptions.IsThreadSafe);
+            SkyFlatSessions ??= new(profileService, cameraMediator, imagingMediator, imageSaveMediator, filterWheelMediator,
+                telescopeMediator, domeMediator, domeFollower, guiderMediator, safetyMonitorMediator);
+            container.ComposeExportedValue(SkyFlatSessions);
             container.ComposeExportedValue(profileService);
             container.ComposeExportedValue(cameraMediator);
             container.ComposeExportedValue(telescopeMediator);

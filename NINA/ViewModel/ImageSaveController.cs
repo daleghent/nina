@@ -29,7 +29,7 @@ using System.Threading.Tasks;
 
 namespace NINA.ViewModel {
 
-    public class ImageSaveController : BaseVM, IImageSaveController {
+    public class ImageSaveController : BaseVM, IImageSaveController, IConfirmedImageSave {
         private static readonly TimeSpan DiskFullNotificationThrottle = TimeSpan.FromMinutes(5);
         private IImageSaveMediator imageSaveMediator;
         private Task worker;
@@ -59,6 +59,20 @@ namespace NINA.ViewModel {
             using var mergedCts = CancellationTokenSource.CreateLinkedTokenSource(token, workerCTS.Token);
             Logger.Debug($"Enqueuing image to be saved with id {imageData.MetaData.Image.Id}");
             await queue.EnqueueAsync(new PrepareSaveItem(imageData, prepareTask), mergedCts.Token).ConfigureAwait(false);
+        }
+
+        public async Task SaveAndWait(IImageData image, Task<IRenderedImage> prepared, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var admission = CancellationTokenSource.CreateLinkedTokenSource(token, workerCTS.Token);
+            await queue.EnqueueAsync(new PrepareSaveItem(image, prepared, completion), admission.Token).ConfigureAwait(false);
+
+            // Once admitted, reconcile this frame even if the observer cancels the session.
+            await Task.WhenAny(completion.Task, worker).ConfigureAwait(false);
+            if (!completion.Task.IsCompleted) {
+                throw new OperationCanceledException(workerCTS.Token);
+            }
+
+            await completion.Task.ConfigureAwait(false);
         }
 
         private async Task DoWork() {
@@ -102,6 +116,7 @@ namespace NINA.ViewModel {
                     failureStage = ImageSaveFailureStage.SaveToDisk;
                     string path = await Retry.Do(() => item.Data.SaveToDisk(new FileSaveInfo(profileService) { FilePattern = patternTemplate }, writeTimeoutCts.Token, false, customPatterns), TimeSpan.FromSeconds(1), 3);
 
+                    item.Completion?.TrySetResult();
                     var finalizeSaveTime = sw.Elapsed;
                     swTotal.Stop();
                     Logger.Info($"Successfully saved file at {path}. Duration Total: {swTotal.Elapsed}; BeforeSave: {beforeSaveTime}; BeforeFinalizeImageSaved: {beforeFinalizeImageSaveTime}; FinalizeSaveTime: {finalizeSaveTime}");
@@ -135,10 +150,12 @@ namespace NINA.ViewModel {
                         }
                     });
                 } catch (OperationCanceledException ex) {
+                    item?.Completion?.TrySetException(ex);
                     if (writeTimeoutCts?.IsCancellationRequested == true && item != null && !workerCTS.IsCancellationRequested) {
                         await ReportImageSaveFailed(CreateImageSaveFailedEventArgs(item, patternTemplate, ImageSaveFailureStage.SaveToDisk, ex));
                     }
                 } catch (Exception ex) {
+                    item?.Completion?.TrySetException(ex);
                     Logger.Error(ex);
                     if (item != null) {
                         var args = CreateImageSaveFailedEventArgs(item, patternTemplate, failureStage, ex);
@@ -208,10 +225,13 @@ namespace NINA.ViewModel {
 
         private class PrepareSaveItem {
 
-            public PrepareSaveItem(IImageData data, Task<IRenderedImage> prepareTask) {
+            public PrepareSaveItem(IImageData data, Task<IRenderedImage> prepareTask, TaskCompletionSource completion = null) {
+                Completion = completion;
                 Data = data;
                 PrepareTask = prepareTask;
             }
+
+            public TaskCompletionSource Completion { get; }
 
             public IImageData Data { get; }
             public Task<IRenderedImage> PrepareTask { get; }

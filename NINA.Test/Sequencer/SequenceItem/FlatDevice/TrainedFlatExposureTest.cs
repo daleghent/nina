@@ -241,6 +241,17 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 exposureTime: exposureTime);
         }
 
+        [Test]
+        public async Task OpaqueTrainedFlatIsSkippedBeforePanelOrCameraOperations() {
+            var flat = CreateFlatSut();
+            profile.FilterWheelSettings.FilterWheelFilters.Single().FilterType = NINA.Core.Enum.FilterType.Opaque;
+
+            flat.Validate().Should().BeTrue();
+            Func<Task> run = () => flat.Execute(null, CancellationToken.None);
+            await run.Should().ThrowAsync<NINA.Core.Model.SequenceItemSkippedException>();
+            imagingMediatorMock.Invocations.Should().BeEmpty();
+        }
+
         private TrainedFlatExposure CreateFlatSut() {
             return new TrainedFlatExposure(
                 profileServiceMock.Object,

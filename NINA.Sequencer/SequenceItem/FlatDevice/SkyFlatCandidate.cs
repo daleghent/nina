@@ -1,0 +1,135 @@
+using NINA.Astrometry;
+using NINA.Core.Enum;
+using NINA.Core.Locale;
+using NINA.Core.Model;
+using NINA.Core.Model.Equipment;
+using NINA.Equipment.Equipment.MyCamera;
+using NINA.Profile;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace NINA.Sequencer.SequenceItem.FlatDevice {
+    internal sealed class SkyFlatCandidate {
+        private readonly double quantum;
+        private readonly bool dawn;
+        private readonly SkyFlatFilter progressRow;
+        private readonly bool automaticPointing;
+        private readonly double pointingAltitude;
+        private double? nextProbe;
+        private int adverseReadings;
+
+        public SkyFlatCandidate(SkyFlatFilter row, FilterInfo filter, CameraInfo camera, string wheel, ObserverInfo site, SkyFlatSessionOptions options) {
+            progressRow = row;
+            Row = row.Copy();
+            Row.Saved = row.Saved;
+            Position = filter?.Position;
+            Wheel = filter == null ? null : wheel;
+            automaticPointing = options.AutomaticPointing;
+            pointingAltitude = options.PointingAltitude;
+            Filter = filter;
+            dawn = options.Dawn;
+            Camera = camera.DeviceId;
+            Gain = row.Gain < 0 ? camera.DefaultGain : row.Gain;
+            Offset = row.Offset < 0 ? camera.DefaultOffset : row.Offset;
+            ReadoutMode = row.ReadoutMode < 0 ? camera.ReadoutModeForNormalImages : row.ReadoutMode;
+            Site = site;
+            quantum = double.IsFinite(camera.ExposureResolution) && camera.ExposureResolution > 0 ? camera.ExposureResolution : 0;
+            var minimum = Math.Max(Math.Max(0.000001, row.Minimum), camera.ExposureMin);
+            var maximum = camera.ExposureMax > 0 ? Math.Min(row.Maximum, camera.ExposureMax) : row.Maximum;
+            Minimum = quantum > 0 ? Math.Ceiling(minimum / quantum - 1e-10) * quantum : minimum;
+            Maximum = quantum > 0 ? Math.Floor(maximum / quantum + 1e-10) * quantum : maximum;
+            if (!(Maximum >= Minimum && Minimum > 0)) {
+                throw new SequenceEntityFailedException(Loc.Instance["Lbl_SequenceItem_FlatDevice_SkyFlat_Validation_InputRangeInvalid"]);
+            }
+        }
+
+        public SkyFlatFilter Row { get; }
+        public FilterInfo Filter { get; }
+        public ObserverInfo Site { get; }
+        public string Camera { get; }
+        public string Wheel { get; }
+        public short? Position { get; }
+        public short ReadoutMode { get; }
+        public int Gain { get; }
+        public int Offset { get; }
+        public double Minimum { get; }
+        public double Maximum { get; }
+        public SkyFlatPrediction Prediction { get; private set; }
+        public DateTime ProbeAfter { get; private set; }
+        public bool Exhausted => adverseReadings >= 2;
+        public bool HasMetered { get; private set; }
+
+        public IEnumerable<SkyFlatObservation> Matches(IEnumerable<SkyFlatObservation> observations) {
+            return observations.Where(x => x.FilterId == Row.FilterId && x.Camera == Camera && x.Dawn == dawn
+                && x.Wheel == Wheel && x.AutomaticPointing == automaticPointing && (!automaticPointing || x.NominalAltitude == pointingAltitude)
+                && x.Gain == Gain && x.Offset == Offset && x.ReadoutMode == ReadoutMode
+                && x.BinX == Row.BinX && x.BinY == Row.BinY && x.Target == Row.Target
+                && x.Latitude == Site.Latitude && x.Longitude == Site.Longitude && x.Elevation == Site.Elevation);
+        }
+
+        public void UpdatePrediction(SkyFlatObservation[] observations, Guid session) {
+            Prediction = SkyFlatPrediction.Fit(Matches(observations), session);
+        }
+
+        public double Exposure(double altitude) {
+            double t = nextProbe ?? Prediction?.At(altitude) ?? (dawn ? Maximum : Minimum);
+            if (!double.IsFinite(t)) {
+                t = (Minimum + Maximum) / 2;
+            }
+
+            double bounded = Math.Clamp(t, Minimum, Maximum);
+            return quantum > 0 ? Math.Clamp(Math.Round(bounded / quantum) * quantum, Minimum, Maximum) : bounded;
+        }
+
+        public bool InRange(double altitude) {
+            var estimate = Prediction?.At(altitude);
+            return estimate >= Minimum && estimate <= Maximum;
+        }
+
+        public void CreditSavedFrame() {
+            Row.Saved++;
+            progressRow.Saved = Row.Saved;
+        }
+
+        public int InitialOrder => Filter?.FilterType switch {
+            FilterType.Narrowband => dawn ? 2 : 0,
+            FilterType.Broadband => 1,
+            FilterType.Luminance => dawn ? 0 : 2,
+            _ => 1
+        };
+
+        public double Slack(double altitude, double rate, double overhead, double switchTime, TimeSpan remaining) {
+            double seconds = remaining.TotalSeconds;
+            double edge = Prediction?.AltitudeAt(dawn ? Minimum : Maximum) ?? double.NaN;
+            if (double.IsFinite(edge) && Math.Abs(rate) > 1e-9) {
+                seconds = Math.Clamp((edge - altitude) / rate, 0, seconds);
+            }
+
+            return seconds - (Row.Count - Row.Saved) * (Exposure(altitude) + overhead) + switchTime;
+        }
+
+        public void DeferUntil(DateTime time) => ProbeAfter = time;
+
+        public void Measured(SkyFlatObservation sample, DateTime now) {
+            HasMetered = true;
+            bool bright = sample.Outcome == SkyFlatOutcome.TooBright;
+            bool atLimit = bright ? sample.Exposure <= Minimum : sample.Exposure >= Maximum;
+            if (sample.Outcome == SkyFlatOutcome.Accepted) {
+                adverseReadings = 0;
+                nextProbe = null;
+                ProbeAfter = now;
+                return;
+            }
+
+            var target = Row.Target * (Math.Pow(2, sample.BitDepth) - 1);
+            nextProbe = Math.Clamp(sample.Exposure * target / Math.Max(1, sample.Mean), Minimum, Maximum);
+            if (quantum > 0 && Exposure(sample.SolarAltitude) == sample.Exposure && !atLimit) {
+                nextProbe = Math.Clamp(sample.Exposure + (bright ? -quantum : quantum), Minimum, Maximum);
+            }
+
+            adverseReadings = atLimit && bright == dawn ? adverseReadings + 1 : 0;
+            ProbeAfter = atLimit ? now.AddSeconds(15) : now;
+        }
+    }
+}

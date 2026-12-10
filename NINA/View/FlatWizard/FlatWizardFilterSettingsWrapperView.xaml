@@ -497,7 +497,7 @@
             <DataTemplate x:Key="SkyFlat">
                 <!--  Start SkyFlat Mode  -->
                 <StackPanel Orientation="Vertical">
-                    <Border
+                    <Border ToolTip="{ns:Loc LblSkyFlatBinTip}"
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,0,0,1">
@@ -521,7 +521,7 @@
                     </Border>
 
                     <!--  Gain  -->
-                    <Border
+                    <Border ToolTip="{ns:Loc LblSkyFlatGainTip}"
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,0,0,1"
@@ -599,7 +599,7 @@
                     </Border>
 
                     <!--  Offset  -->
-                    <Border
+                    <Border ToolTip="{ns:Loc LblSkyFlatOffsetTip}"
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,0,0,1"
@@ -645,7 +645,7 @@
                             </ninactrl:HintTextBox>
                         </Grid>
                     </Border>
-                    <Border
+                    <Border ToolTip="{ns:Loc LblSkyFlatMinimumTip}"
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,0,0,1">
@@ -670,7 +670,7 @@
                                 Value="{Binding Settings.MinFlatExposureTime, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
                     </Border>
-                    <Border
+                    <Border ToolTip="{ns:Loc LblSkyFlatMaximumTip}"
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,0,0,1">
@@ -721,7 +721,7 @@
             </ContentControl.Style>
         </ContentControl>
 
-        <Border
+        <Border ToolTip="{ns:Loc LblSkyFlatTargetPercentTip}"
             Margin="0,0,0,5"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="0,0,0,1">
@@ -754,7 +754,7 @@
                     Value="{Binding Settings.HistogramMeanTarget, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource PercentageConverter}}" />
             </Grid>
         </Border>
-        <Border
+        <Border ToolTip="{ns:Loc LblSkyFlatTolerancePercentTip}"
             Margin="0,0,0,5"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="0,0,0,1">

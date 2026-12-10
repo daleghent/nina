@@ -31,6 +31,27 @@ namespace NINA.Core.Model.Equipment {
             AutoFocusExposureTime = -1;
         }
 
+        private NINA.Core.Enum.FilterType? filterType;
+
+        [DataMember]
+        [JsonProperty]
+        public Guid SkyFlatId { get; private set; } = Guid.NewGuid();
+
+        [DataMember]
+        [JsonProperty]
+        public NINA.Core.Enum.FilterType? FilterType {
+            get => filterType;
+            set {
+                if (filterType != value) {
+                    filterType = value;
+                    RaisePropertyChanged();
+                    RaisePropertyChanged(nameof(IsOpaque));
+                }
+            }
+        }
+
+        public bool IsOpaque => FilterType == NINA.Core.Enum.FilterType.Opaque;
+
         private string _name;
         private int _focusOffset;
         private short _position;
@@ -51,6 +72,10 @@ namespace NINA.Core.Model.Equipment {
 
         [OnDeserialized]
         private void OnDeserialized(StreamingContext c) {
+            if (SkyFlatId == Guid.Empty) {
+                SkyFlatId = Guid.NewGuid();
+            }
+
             if (AutoFocusExposureTime == 0) AutoFocusExposureTime = -1;
             if (AutoFocusBinning == null) AutoFocusBinning = new BinningMode(1, 1);
         }

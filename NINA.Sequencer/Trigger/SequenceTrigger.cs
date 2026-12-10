@@ -24,6 +24,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Text;
+using NINA.Equipment.Model;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
@@ -132,6 +133,7 @@ namespace NINA.Sequencer.Trigger {
             using (localCts = CancellationTokenSource.CreateLinkedTokenSource(token)) {
                 root?.AddRunningTrigger(this);
                 try {
+                    await OpaqueFilterSeries.RestorePending();
                     Logger.Info($"Starting {this}");
                     this.TriggerRunner.ResetAll();
 

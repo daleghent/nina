@@ -57,6 +57,20 @@ namespace NINA.Test.Plugin {
     [NonParallelizable]
     public partial class PluginLoaderCompositionTest {
 
+        [Test]
+        public void TwilightSkyFlatSessionIsAvailableFromTheSequencerPalette() {
+            var resources = new Mock<IApplicationResourceDictionary>();
+            resources.Setup(r => r[It.IsAny<string>()]).Returns(new GeometryGroup());
+            var loader = CreateLoader(resources.Object, Mock.Of<ISymbolBroker>());
+            InitializeCollections(loader);
+            var type = typeof(NINA.Sequencer.SequenceItem.FlatDevice.TwilightSkyFlatSession);
+
+            InvokeCompose(loader, new TypeCatalog(type), string.Empty);
+
+            loader.Items.Should().ContainSingle().Which.Should().BeOfType(type);
+            loader.SkyFlatSessions.Should().NotBeNull();
+        }
+
         /// <summary>
         /// Verifies that plugin composition imports sequence entities and assigns MEF metadata,
         /// resource-backed icons, plugin provenance text, and the shared symbol broker.

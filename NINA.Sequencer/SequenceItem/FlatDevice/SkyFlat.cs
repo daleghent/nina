@@ -208,6 +208,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            GetSwitchFilterItem().CheckFlatFilter();
+
             try {
                 DeterminedHistogramADU = 0;
                 var loop = GetIterations();
@@ -283,14 +285,10 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 var sequence = new CaptureSequence(exposureTime, CaptureSequence.ImageTypes.FLAT, GetSwitchFilterItem().Filter, GetExposureItem().Binning, 1) { Gain = GetExposureItem().Gain, Offset = GetExposureItem().Offset };
 
                 var timer = Stopwatch.StartNew();
-                var image = await imagingMediator.CaptureImage(sequence, ct, progress);
-
-                var imageData = await image.ToImageData(progress, ct);
-                var prepTask = imagingMediator.PrepareImage(imageData, new PrepareImageParameters(true, false), ct);
+                var frame = await SkyFlatFrame.Capture(imagingMediator, sequence, progress, ct);
+                var (image, imageData, prepTask, mean) = frame;
                 await prepTask;
-                var statistics = await imageData.Statistics;
 
-                var mean = statistics.Mean;
                 DeterminedHistogramADU = mean;
                 determinedHistogramADUpercentage = (mean / (Math.Pow(2, imageData.Properties.BitDepth) - 1));
                 _targetADU = (Math.Pow(2, imageData.Properties.BitDepth) - 1) * HistogramTargetPercentage;
@@ -591,16 +589,10 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 var sequence = new CaptureSequence(time, CaptureSequence.ImageTypes.FLAT, filter, GetExposureItem().Binning, GetIterations().Iterations) { Gain = GetExposureItem().Gain, Offset = GetExposureItem().Offset };
                 sequence.ProgressExposureCount = i;
 
-                var exposureData = await imagingMediator.CaptureImage(sequence, token, progress);
-
-                var imageData = await exposureData.ToImageData(progress, token);
-
-                var prepTask = imagingMediator.PrepareImage(imageData, new PrepareImageParameters(true, false), token);
-
-                var imageStatistics = await imageData.Statistics.Task;
+                var (_, imageData, prepTask, mean) = await SkyFlatFrame.Capture(imagingMediator, sequence, progress, token);
                 switch (
                         HistogramMath.GetExposureAduState(
-                            imageStatistics.Mean,
+                            mean,
                             HistogramTargetPercentage,
                             imageData.Properties.BitDepth,
                             HistogramTolerancePercentage)
@@ -611,10 +603,10 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                                      $"first exposure time {exposureDetermination.StartExposureTime}, " +
                                      $"current exposure time {time}, " +
                                      $"elapsed time: {exposureDetermination.GetElapsedTime().TotalSeconds}, " +
-                                     $"current mean adu: {imageStatistics.Mean}. " +
+                                     $"current mean adu: {mean}. " +
                                      $"The sky flat exposure time will be determined again and the exposure will be repeated.");
                         Notification.ShowWarning(String.Format(Loc.Instance["LblSkyFlatOutsideTolerance"], exposureDetermination.StartExposureTime, time, 
-                            exposureDetermination.GetElapsedTime().TotalSeconds, imageStatistics.Mean));
+                            exposureDetermination.GetElapsedTime().TotalSeconds, mean));
 
                         cameraIsLinear = false;
                             
@@ -623,7 +615,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                         continue;
                 }
                 exposureDetermination.TargetADU = (Math.Pow(2, imageData.Properties.BitDepth) - 1) * HistogramTargetPercentage;
-                exposureDetermination.LastADU = imageStatistics.Mean;                
+                exposureDetermination.LastADU = mean;
                 exposureDetermination.PreviousADU = exposureDetermination.LastADU;
                 exposureDetermination.CameraIsLinear = cameraIsLinear;
 

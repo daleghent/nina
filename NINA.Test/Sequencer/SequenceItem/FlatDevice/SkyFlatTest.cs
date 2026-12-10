@@ -607,7 +607,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 .Returns(Task.CompletedTask);
         }
 
-        private static IExposureData CreateExposureData(double mean) {
+        internal static IExposureData CreateExposureData(double mean) {
             Mock<IExposureData> exposureDataMock = new Mock<IExposureData>();
             Mock<IImageData> imageDataMock = new Mock<IImageData>();
             Mock<IImageStatistics> statisticsMock = new Mock<IImageStatistics>();

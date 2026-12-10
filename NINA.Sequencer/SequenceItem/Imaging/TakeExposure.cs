@@ -222,6 +222,9 @@ namespace NINA.Sequencer.SequenceItem.Imaging {
             }
         }
 
+        internal bool UsesOpaqueFilter => ImageType is CaptureSequence.ImageTypes.DARK or CaptureSequence.ImageTypes.BIAS
+            && profileService.ActiveProfile?.FilterWheelSettings?.UseOpaqueFilterForDarkAndBias == true;
+
         private bool IsLightSequence() {
             return ImageType == CaptureSequence.ImageTypes.SNAPSHOT || ImageType == CaptureSequence.ImageTypes.LIGHT;
         }

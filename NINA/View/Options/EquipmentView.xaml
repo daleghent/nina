@@ -364,23 +364,59 @@
                     </Grid>
                 </GroupBox.Header>
                 <Grid>
+                    <Grid.Resources>
+                        <x:Array x:Key="FilterTypes" Type="{x:Type s:Object}">
+                            <x:Null />
+                            <x:Static Member="enum:FilterType.Luminance" />
+                            <x:Static Member="enum:FilterType.Broadband" />
+                            <x:Static Member="enum:FilterType.Narrowband" />
+                            <x:Static Member="enum:FilterType.Opaque" />
+                        </x:Array>
+                    </Grid.Resources>
                     <Grid.RowDefinitions>
                         <RowDefinition />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
+                    <!-- Measure the localized labels independently of the viewport and the selected filter. -->
+                    <Canvas Visibility="Hidden">
+                        <Grid x:Name="FilterNameMinimum" MinWidth="150">
+                            <TextBlock
+                                x:Name="FilterPositionMinimum"
+                                MinWidth="90"
+                                Margin="0,0,8,0"
+                                Padding="4,0"
+                                HorizontalAlignment="Left"
+                                Text="{ns:Loc LblPosition}" />
+                            <Grid
+                                x:Name="FilterTypeMinimum"
+                                MinWidth="130"
+                                Margin="0,0,8,0"
+                                HorizontalAlignment="Left">
+                                <TextBlock Padding="4,0" Text="{ns:Loc LblFilterType}" />
+                                <ItemsControl Margin="4,0,26,0" ItemsSource="{StaticResource FilterTypes}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <Grid />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                            </Grid>
+                        </Grid>
+                    </Canvas>
                     <DataGrid
                         Margin="0,10,0,0"
                         AutoGenerateColumns="False"
                         CanUserAddRows="False"
                         HeadersVisibility="Column"
-                        HorizontalScrollBarVisibility="Disabled"
+                        HorizontalScrollBarVisibility="Auto"
                         ItemsSource="{Binding FilterWheelFilters}"
                         SelectionMode="Single"
                         VerticalScrollBarVisibility="Auto">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn
-                                Width="*"
+                                Width="SizeToHeader"
+                                MinWidth="{Binding ActualWidth, Source={x:Reference FilterPositionMinimum}}"
                                 CanUserSort="False"
                                 Header="{ns:Loc LblPosition}">
                                 <DataGridTemplateColumn.CellTemplate>
@@ -395,6 +431,7 @@
                             </DataGridTemplateColumn>
                             <DataGridTemplateColumn
                                 Width="*"
+                                MinWidth="{Binding ActualWidth, Source={x:Reference FilterNameMinimum}}"
                                 CanUserSort="False"
                                 Header="{ns:Loc LblName}">
                                 <DataGridTemplateColumn.CellEditingTemplate>
@@ -413,6 +450,19 @@
                                             VerticalAlignment="Center"
                                             Text="{Binding Name}"
                                             TextAlignment="Center" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn
+                                Width="Auto"
+                                MinWidth="{Binding ActualWidth, Source={x:Reference FilterTypeMinimum}}"
+                                Header="{ns:Loc LblFilterType}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox
+                                            ItemsSource="{StaticResource FilterTypes}"
+                                            SelectedItem="{Binding FilterType, Mode=TwoWay}"
+                                            ToolTip="{ns:Loc LblFilterTypeTip}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -443,21 +493,48 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <StackPanel
+                    <Grid
                         Grid.Row="1"
                         Margin="0,5,0,0"
-                        Orientation="Horizontal">
-                        <TextBlock
-                            MinWidth="200"
-                            MinHeight="20"
+                        HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="5" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Label
+                            Margin="0,0,10,0"
+                            Padding="0"
                             VerticalAlignment="Center"
-                            Text="{ns:Loc LblDisableGuidingOnFilterChange}">
-                            <TextBlock.ToolTip>
-                                <TextBlock Text="{ns:Loc LblDisableGuidingOnFilterChangeTooltip}" />
-                            </TextBlock.ToolTip>
-                        </TextBlock>
-                        <CheckBox HorizontalAlignment="Left" IsChecked="{Binding DisableGuidingOnFilterChange}" />
-                    </StackPanel>
+                            Content="{ns:Loc LblDisableGuidingOnFilterChange}"
+                            Target="{Binding ElementName=DisableGuidingOnFilterChange}"
+                            ToolTip="{ns:Loc LblDisableGuidingOnFilterChangeTooltip}" />
+                        <CheckBox
+                            x:Name="DisableGuidingOnFilterChange"
+                            Grid.Column="1"
+                            AutomationProperties.Name="{ns:Loc LblDisableGuidingOnFilterChange}"
+                            IsChecked="{Binding DisableGuidingOnFilterChange}"
+                            ToolTip="{ns:Loc LblDisableGuidingOnFilterChangeTooltip}" />
+                        <Label
+                            Grid.Row="2"
+                            Margin="0,0,10,0"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Content="{ns:Loc LblUseOpaqueFilter}"
+                            Target="{Binding ElementName=UseOpaqueFilter}"
+                            ToolTip="{ns:Loc LblUseOpaqueFilterTip}" />
+                        <CheckBox
+                            x:Name="UseOpaqueFilter"
+                            Grid.Row="2"
+                            Grid.Column="1"
+                            AutomationProperties.Name="{ns:Loc LblUseOpaqueFilter}"
+                            IsChecked="{Binding UseOpaqueFilterForDarkAndBias}"
+                            ToolTip="{ns:Loc LblUseOpaqueFilterTip}" />
+                    </Grid>
                 </Grid>
             </GroupBox>
             <GroupBox

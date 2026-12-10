@@ -457,6 +457,8 @@ namespace NINA.Equipment.Equipment.MyCamera {
 
         private double exposureMax = 0;
 
+        public double ExposureResolution { get; set; } = double.NaN;
+
         public double ExposureMax {
             get => exposureMax;
             set {

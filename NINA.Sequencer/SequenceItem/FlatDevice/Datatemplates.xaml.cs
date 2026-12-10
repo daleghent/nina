@@ -31,10 +31,14 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             InitializeComponent();
         }
 
+        private void FlatFilterEligible(object sender, System.Windows.Data.FilterEventArgs e) {
+            e.Accepted = e.Item is NINA.Core.Model.Equipment.FilterInfo { IsOpaque: false };
+        }
+
         public void FilterSelectionChanged(object sender, SelectionChangedEventArgs e) {
             ComboBox cb = (ComboBox)sender;
             if (cb.DataContext is SwitchFilter sw && cb.SelectedIndex >= 0) {
-                sw.SelectedFilter = cb.SelectedIndex;
+                sw.ComboBoxText = cb.SelectedItem.ToString();
             }
         }
     }

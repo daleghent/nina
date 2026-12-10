@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using Microsoft.Extensions.DependencyInjection;
+using NINA.Sequencer.SequenceItem.FlatDevice;
 using NINA.Astrometry;
 using NINA.Astrometry.Interfaces;
 using NINA.Core.Interfaces;
@@ -329,15 +330,20 @@ namespace NINA.Utility {
                     f.GetService<ICameraMediator>(), f.GetService<IFilterWheelMediator>(), f.GetService<ITelescopeMediator>(),
                     f.GetService<IFlatDeviceMediator>(), f.GetService<IImageGeometryProvider>(), f.GetService<IApplicationStatusMediator>(), f.GetService<IMyMessageBoxVM>(),
                     f.GetService<INighttimeCalculator>(),
-                    f.GetService<ITwilightCalculator>(),
                     f.GetService<IImageSaveMediator>(),
-                    f.GetService<ISymbolBroker>()));
+                    f.GetService<ISymbolBroker>(),
+                    f.GetRequiredService<SkyFlatSessionController>()));
 
                 services.AddSingleton<IImageSaveController, ImageSaveController>();
                 services.AddSingleton<ISequenceNavigationVM, SequenceNavigationVM>();
                 services.AddTransient<IMyMessageBoxVM, MyMessageBoxVM>();
                 services.AddSingleton<IPlateSolverFactory, PlateSolverFactoryProxy>();
-                services.AddSingleton<IPluginLoader, PluginLoader>();
+                services.AddSingleton<SkyFlatSessionController>();
+                services.AddSingleton<IPluginLoader>(s => {
+                    var loader = ActivatorUtilities.CreateInstance<PluginLoader>(s);
+                    loader.SkyFlatSessions = s.GetRequiredService<SkyFlatSessionController>();
+                    return loader;
+                });
                 services.AddSingleton<IPluginsVM, PluginsVM>();
 
                 return services.BuildServiceProvider();

@@ -169,6 +169,11 @@ namespace NINA.Test.Sequencer.Editing {
                 };
             }
             public object? Get(Type type) {
+                if (type == typeof(NINA.Sequencer.SequenceItem.FlatDevice.SkyFlatSessionController)) {
+                    var constructor = type.GetConstructors().Single();
+                    return constructor.Invoke(constructor.GetParameters().Select(p => Get(p.ParameterType)).ToArray());
+                }
+
                 if (values.TryGetValue(type, out object? value)) return value;
                 if (type.IsInterface) {
                     var mock = (Mock)Activator.CreateInstance(typeof(Mock<>).MakeGenericType(type))!;

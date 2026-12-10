@@ -381,6 +381,7 @@ namespace NINA.WPF.Base.ViewModel.Equipment.Camera {
                                 CameraState = Cam.CameraState,
                                 CanSubSample = Cam.CanSubSample,
                                 ExposureMax = Cam.ExposureMax,
+                                ExposureResolution = Cam.ExposureResolution,
                                 ExposureMin = Cam.ExposureMin,
                                 SubSampleX = Cam.SubSampleX,
                                 SubSampleY = Cam.SubSampleY,
@@ -724,7 +725,21 @@ namespace NINA.WPF.Base.ViewModel.Equipment.Camera {
             }
         }
 
-        public async Task Capture(CaptureSequence sequence, CancellationToken token, IProgress<ApplicationStatus> progress) {
+        public Task Capture(CaptureSequence sequence, CancellationToken token, IProgress<ApplicationStatus> progress) {
+            var wheelSettings = profileService.ActiveProfile.FilterWheelSettings;
+            bool useOpaque = sequence.IsDarkSequence() && wheelSettings?.UseOpaqueFilterForDarkAndBias == true;
+            return OpaqueFilterSeries.Capture(useOpaque, token, async () => {
+                try {
+                    await CaptureFrame(sequence, wheelSettings, useOpaque, token, progress);
+                } catch when (useOpaque && CameraInfo.IsExposing) {
+                    AbortExposure();
+                    throw;
+                }
+            });
+        }
+
+        private async Task CaptureFrame(CaptureSequence sequence, IFilterWheelSettings wheelSettings, bool useOpaque,
+            CancellationToken token, IProgress<ApplicationStatus> progress) {
             if (CameraInfo.Connected == true) {
                 ApplyReadoutModeForSequence(sequence);
                 SetGain(sequence.Gain);
@@ -735,8 +750,17 @@ namespace NINA.WPF.Base.ViewModel.Equipment.Camera {
                     SetBinning(sequence.Binning.X, sequence.Binning.Y);
                 }
 
-                if (filterWheelMediator?.GetInfo().Connected == true && sequence.FilterType is null) {
-                    sequence.FilterType = filterWheelMediator.GetInfo().SelectedFilter;
+                if (useOpaque) {
+                    sequence = await CalibrationFilter.PrepareDark(sequence, wheelSettings, filterWheelMediator, token, progress, profileService);
+                } else {
+                    var wheel = filterWheelMediator?.GetInfo();
+                    if (sequence.IsFlatSequence()) {
+                        CalibrationFilter.CheckFlat(wheelSettings, sequence.FilterType, wheel);
+                    }
+
+                    if (wheel?.Connected == true && sequence.FilterType == null) {
+                        sequence.FilterType = wheel.SelectedFilter;
+                    }
                 }
 
                 if (sequence.EnableSubSample) {
@@ -814,9 +838,9 @@ namespace NINA.WPF.Base.ViewModel.Equipment.Camera {
         }
 
         private void ApplyReadoutModeForSequence(CaptureSequence sequence) {
-            short mode = sequence.ImageType == CaptureSequence.ImageTypes.SNAPSHOT
+            short mode = sequence.ReadoutMode ?? (sequence.ImageType == CaptureSequence.ImageTypes.SNAPSHOT
                 ? Cam.ReadoutModeForSnapImages
-                : Cam.ReadoutModeForNormalImages;
+                : Cam.ReadoutModeForNormalImages);
             SetReadoutMode(mode);
         }
 

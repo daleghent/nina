@@ -1,0 +1,114 @@
+<UserControl x:Class="NINA.Sequencer.SequenceItem.FlatDevice.SkyFlatOptionsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    x:Name="OptionsEditor"
+    xmlns:sys="clr-namespace:System;assembly=mscorlib"
+    xmlns:ninactrl="clr-namespace:NINA.CustomControlLibrary;assembly=NINA.CustomControlLibrary"
+    xmlns:ns="clr-namespace:NINA.Core.Locale;assembly=NINA.Core">
+    <StackPanel>
+        <DockPanel Margin="0,1" ToolTip="{ns:Loc LblSkyFlatTwilightTip}">
+            <ComboBox x:Name="Twilight" DockPanel.Dock="Right" MinWidth="85"
+                      SelectedValuePath="Tag" SelectedValue="{Binding Dawn, Mode=TwoWay}">
+                <ComboBoxItem Content="{ns:Loc LblDusk}">
+                    <ComboBoxItem.Tag><sys:Boolean>False</sys:Boolean></ComboBoxItem.Tag>
+                </ComboBoxItem>
+                <ComboBoxItem Content="{ns:Loc LblDawn}">
+                    <ComboBoxItem.Tag><sys:Boolean>True</sys:Boolean></ComboBoxItem.Tag>
+                </ComboBoxItem>
+            </ComboBox>
+            <Label Content="{ns:Loc LblSkyFlatTwilight}" Target="{Binding ElementName=Twilight}" />
+        </DockPanel>
+        <DockPanel Margin="0,1" ToolTip="{ns:Loc LblSkyFlatPointingTip}">
+            <DockPanel.Style>
+                <Style TargetType="DockPanel">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ShowPointingChoice, ElementName=OptionsEditor}" Value="False">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </DockPanel.Style>
+            <CheckBox x:Name="AutomaticPointingSwitch" DockPanel.Dock="Right" IsChecked="{Binding AutomaticPointing}" AutomationProperties.Name="{ns:Loc LblSkyFlatAutomaticPointing}" />
+            <Label Content="{ns:Loc LblSkyFlatAutomaticPointing}" Target="{Binding ElementName=AutomaticPointingSwitch}" />
+        </DockPanel>
+        <StackPanel>
+            <StackPanel.Style>
+                <Style TargetType="StackPanel">
+                    <Style.Triggers>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding ShowPointingChoice, ElementName=OptionsEditor}" Value="True" />
+                                <Condition Binding="{Binding AutomaticPointing}" Value="False" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="IsEnabled" Value="False" />
+                        </MultiDataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
+            <DockPanel Margin="0,1" ToolTip="{ns:Loc LblSkyFlatUnparkBeforeSlewTip}">
+                <CheckBox x:Name="UnparkSwitch" DockPanel.Dock="Right" IsChecked="{Binding UnparkBeforeSlew}" AutomationProperties.Name="{ns:Loc LblSkyFlatUnparkBeforeSlew}" />
+                <Label Content="{ns:Loc LblSkyFlatUnparkBeforeSlew}" Target="{Binding ElementName=UnparkSwitch}" />
+            </DockPanel>
+            <DockPanel Margin="16,1,0,1" IsEnabled="{Binding UnparkBeforeSlew}">
+                <CheckBox x:Name="ShutterSwitch" DockPanel.Dock="Right" IsChecked="{Binding OfferToOpenShutter}" AutomationProperties.Name="{ns:Loc LblSkyFlatOfferToOpenShutter}" />
+                <Label Content="{ns:Loc LblSkyFlatOfferToOpenShutter}" Target="{Binding ElementName=ShutterSwitch}" />
+            </DockPanel>
+        </StackPanel>
+        <DockPanel Margin="0,1" ToolTip="{ns:Loc LblSkyFlatAutomaticOrderTip}">
+            <CheckBox x:Name="AutomaticOrderSwitch" DockPanel.Dock="Right" IsChecked="{Binding AutomaticOrder}" AutomationProperties.Name="{ns:Loc LblSkyFlatAutomaticOrder}" />
+            <Label Content="{ns:Loc LblSkyFlatAutomaticOrder}" Target="{Binding ElementName=AutomaticOrderSwitch}" />
+        </DockPanel>
+        <DockPanel Margin="0,1" ToolTip="{ns:Loc LblSkyFlatDitherTip}">
+            <CheckBox x:Name="DitherSwitch" DockPanel.Dock="Right" IsChecked="{Binding Dither}" AutomationProperties.Name="{ns:Loc LblDither}" />
+            <Label Content="{ns:Loc LblDither}" Target="{Binding ElementName=DitherSwitch}" />
+        </DockPanel>
+        <Grid Margin="0,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" />
+                <ColumnDefinition Width="*" MinWidth="85" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Label Grid.Row="0" Content="{ns:Loc LblSkyFlatSolarLower}" ToolTip="{ns:Loc LblSkyFlatLowerSunAltitudeTip}" Target="{Binding ElementName=LowerSunAltitude}" />
+            <ninactrl:UnitTextBox
+                x:Name="LowerSunAltitude"
+                Grid.Row="0"
+                Grid.Column="1"
+                Margin="0,1"
+                Text="{Binding LowerSunAltitude, UpdateSourceTrigger=PropertyChanged}"
+                ToolTip="{ns:Loc LblSkyFlatLowerSunAltitudeTip}"
+                Unit="°" />
+            <Label Grid.Row="1" Content="{ns:Loc LblSkyFlatSolarUpper}" ToolTip="{ns:Loc LblSkyFlatUpperSunAltitudeTip}" Target="{Binding ElementName=UpperSunAltitude}" />
+            <ninactrl:UnitTextBox
+                x:Name="UpperSunAltitude"
+                Grid.Row="1"
+                Grid.Column="1"
+                Margin="0,1"
+                Text="{Binding UpperSunAltitude, UpdateSourceTrigger=PropertyChanged}"
+                ToolTip="{ns:Loc LblSkyFlatUpperSunAltitudeTip}"
+                Unit="°" />
+            <Label Grid.Row="2" Content="{ns:Loc LblSkyFlatAltitude}" ToolTip="{ns:Loc LblSkyFlatPointingAltitudeTip}" Target="{Binding ElementName=PointingAltitude}" />
+            <ninactrl:UnitTextBox
+                x:Name="PointingAltitude"
+                Grid.Row="2"
+                Grid.Column="1"
+                Margin="0,1"
+                Text="{Binding PointingAltitude, UpdateSourceTrigger=PropertyChanged}"
+                ToolTip="{ns:Loc LblSkyFlatPointingAltitudeTip}"
+                Unit="°" />
+            <Label Grid.Row="3" Content="{ns:Loc LblSkyFlatTolerance}" ToolTip="{ns:Loc LblSkyFlatRecenterToleranceTip}" Target="{Binding ElementName=RecenterTolerance}" />
+            <ninactrl:UnitTextBox
+                x:Name="RecenterTolerance"
+                Grid.Row="3"
+                Grid.Column="1"
+                Margin="0,1"
+                Text="{Binding RecenterTolerance, UpdateSourceTrigger=PropertyChanged}"
+                ToolTip="{ns:Loc LblSkyFlatRecenterToleranceTip}"
+                Unit="°" />
+        </Grid>
+    </StackPanel>
+</UserControl>

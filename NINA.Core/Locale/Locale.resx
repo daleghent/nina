@@ -8430,4 +8430,316 @@ This is useful when a built-in trigger has the timing you need, but you want cus
   <data name="LblFLIFlatFlood" xml:space="preserve">
     <value>Flood for flat frames</value>
   </data>
+  <data name="LblSkyFlatSession" xml:space="preserve">
+    <value>Twilight Sky Flats Session</value>
+  </data>
+  <data name="LblSkyFlatSessionDescription" xml:space="preserve">
+    <value>Take flats during a selected dusk or dawn window using measured sky brightness.</value>
+  </data>
+  <data name="LblSkyFlatTwilight" xml:space="preserve">
+    <value>Twilight</value>
+  </data>
+  <data name="LblSkyFlatTwilightTip" xml:space="preserve">
+    <value>Choose Dusk for a darkening evening sky or Dawn for a brightening morning sky.</value>
+  </data>
+  <data name="LblSkyFlatAutomaticOrderTip" xml:space="preserve">
+    <value>Prioritize filters by their remaining usable time. Filter types guide the first probes until measurements are available.</value>
+  </data>
+  <data name="LblSkyFlatUnparkBeforeSlew" xml:space="preserve">
+    <value>Unpark before the first slew</value>
+  </data>
+  <data name="LblSkyFlatUnparkBeforeSlewTip" xml:space="preserve">
+    <value>Unpark a parked mount before slewing to the sky-flat null point. A connected safety monitor must report safe conditions.</value>
+  </data>
+  <data name="LblSkyFlatOfferToOpenShutter" xml:space="preserve">
+    <value>Offer to open a closed dome shutter</value>
+  </data>
+  <data name="LblSkyFlatConfirmOpenShutter" xml:space="preserve">
+    <value>The dome shutter is closed. Open it before slewing to the sky-flat null point?</value>
+  </data>
+  <data name="LblSkyFlatUnsafe" xml:space="preserve">
+    <value>The safety monitor reports unsafe conditions for sky flats.</value>
+  </data>
+  <data name="LblSkyFlatPointingTip" xml:space="preserve">
+    <value>Slew opposite the Sun before metering and recenter as the sky moves. Turn off to use the current pointing.</value>
+  </data>
+  <data name="LblSkyFlatDitherTip" xml:space="preserve">
+    <value>Pulse-guide the mount between saved flats to shift stars across the sensor. Requires a mount that supports pulse guiding.</value>
+  </data>
+  <data name="LblSkyFlatLowerSunAltitudeTip" xml:space="preserve">
+    <value>Lowest allowed altitude of the Sun’s center. Dusk ends here and dawn begins here. Negative values are below the horizon.</value>
+  </data>
+  <data name="LblSkyFlatUpperSunAltitudeTip" xml:space="preserve">
+    <value>Highest allowed altitude of the Sun’s center. Dusk begins here and dawn ends here. Positive values are above the horizon.</value>
+  </data>
+  <data name="LblSkyFlatPointingAltitudeTip" xml:space="preserve">
+    <value>Altitude above the horizon for the flat field opposite the Sun. The default is 75°.</value>
+  </data>
+  <data name="LblSkyFlatRecenterToleranceTip" xml:space="preserve">
+    <value>Slew again when the mount is farther than this angle from the moving flat field.</value>
+  </data>
+  <data name="LblSkyFlatNoteTip" xml:space="preserve">
+    <value>Save a note with this session’s measurements, such as thin cloud or a change of optics.</value>
+  </data>
+  <data name="LblSkyFlatForecastTip" xml:space="preserve">
+    <value>Estimate the usable twilight window and exposure for the selected filters and connected camera.</value>
+  </data>
+  <data name="LblSkyFlatClearTip" xml:space="preserve">
+    <value>Remove all sky flat observations for the selected filter from this profile.</value>
+  </data>
+  <data name="LblSkyFlatReloadTip" xml:space="preserve">
+    <value>Rebuild the filter list from the active profile and reload its per-filter capture settings.</value>
+  </data>
+  <data name="LblOpaque" xml:space="preserve">
+    <value>Opaque</value>
+  </data>
+  <data name="LblUseOpaqueFilter" xml:space="preserve">
+    <value>Use an opaque filter for dark and bias frames</value>
+  </data>
+  <data name="LblUseOpaqueFilterTip" xml:space="preserve">
+    <value>Move the filter wheel to the lowest-numbered opaque slot when exposing dark or bias frames, then return to the previous filter.</value>
+  </data>
+  <data name="LblOpaqueFilterUnavailable" xml:space="preserve">
+    <value>A dark or bias exposure requires a connected wheel with a confirmed opaque filter. Check the filter types and wheel position.</value>
+  </data>
+  <data name="LblOpaqueFilterUnknownStart" xml:space="preserve">
+    <value>Wait for the filter wheel to report a settled starting position before taking dark or bias frames.</value>
+  </data>
+  <data name="LblOpaqueFilterRestoreFailed" xml:space="preserve">
+    <value>Could not confirm the return to filter slot {0} after dark or bias exposures. Check the wheel and its position.</value>
+  </data>
+  <data name="LblOpaqueFlatSkipped" xml:space="preserve">
+    <value>Skipping flat exposure through an opaque filter.</value>
+  </data>
+  <data name="LblNoEligibleFlatFilter" xml:space="preserve">
+    <value>No eligible filter was selected for flats. Opaque filters are excluded.</value>
+  </data>
+  <data name="LblFlatFilterPositionUnknown" xml:space="preserve">
+    <value>Cannot take a flat until the wheel reports a settled filter position.</value>
+  </data>
+  <data name="LblFilterTypeTip" xml:space="preserve">
+    <value>Choose a type to guide twilight ordering, or leave it blank. Opaque marks a light-blocking slot and excludes it from all flats.</value>
+  </data>
+  <data name="LblSkyFlatModeTip" xml:space="preserve">
+    <value>Choose Sky Flats to wait for twilight and automatically point the telescope opposite the Sun.</value>
+  </data>
+  <data name="LblSkyFlatMountRequired" xml:space="preserve">
+    <value>Connect the telescope and wait for any slew to finish. If the mount is parked, unpark it or enable automatic unparking.</value>
+  </data>
+  <data name="LblSkyFlatTargetNameTip" xml:space="preserve">
+    <value>Write this target name into the saved flat images and the target-name file pattern.</value>
+  </data>
+  <data name="LblSkyFlatCountTip" xml:space="preserve">
+    <value>Number of accepted flat images to save for each selected filter.</value>
+  </data>
+  <data name="LblSkyFlatSingleModeTip" xml:space="preserve">
+    <value>Use one filter and the Single Mode capture settings.</value>
+  </data>
+  <data name="LblSkyFlatMultiModeTip" xml:space="preserve">
+    <value>Check the filters to include and expand each row to set its capture settings.</value>
+  </data>
+  <data name="LblSkyFlatProfileFilterTip" xml:space="preserve">
+    <value>Filter from the session’s profile list. Use Load profile filters to refresh the list.</value>
+  </data>
+  <data name="LblSkyFlatFilterTip" xml:space="preserve">
+    <value>Choose the filter to use for this run.</value>
+  </data>
+  <data name="LblSkyFlatEnabledTip" xml:space="preserve">
+    <value>Include this filter in the session.</value>
+  </data>
+  <data name="LblSkyFlatMinimumTip" xml:space="preserve">
+    <value>Shortest flat exposure allowed for this filter, in seconds.</value>
+  </data>
+  <data name="LblSkyFlatMaximumTip" xml:space="preserve">
+    <value>Longest flat exposure allowed for this filter, in seconds.</value>
+  </data>
+  <data name="LblSkyFlatTargetTip" xml:space="preserve">
+    <value>Desired image mean as a fraction of the camera’s full scale. For example, 0.5 requests half scale.</value>
+  </data>
+  <data name="LblSkyFlatToleranceTip" xml:space="preserve">
+    <value>Allowed deviation as a fraction of the target mean. For example, 0.1 allows 10% above or below target.</value>
+  </data>
+  <data name="LblSkyFlatTargetPercentTip" xml:space="preserve">
+    <value>Desired image mean as a percentage of the camera’s full scale.</value>
+  </data>
+  <data name="LblSkyFlatTolerancePercentTip" xml:space="preserve">
+    <value>Allowed deviation above or below the target mean, as a percentage of that target.</value>
+  </data>
+  <data name="LblSkyFlatGainTip" xml:space="preserve">
+    <value>Camera gain for these flats. Use the same setting as the light frames.</value>
+  </data>
+  <data name="LblSkyFlatOffsetTip" xml:space="preserve">
+    <value>Camera offset for these flats. Use the same setting as the light frames.</value>
+  </data>
+  <data name="LblSkyFlatBinTip" xml:space="preserve">
+    <value>Camera binning for these flats. Match the binning of the light frames.</value>
+  </data>
+  <data name="LblSkyFlatBinXTip" xml:space="preserve">
+    <value>Number of sensor pixels combined horizontally. Match the light frames.</value>
+  </data>
+  <data name="LblSkyFlatBinYTip" xml:space="preserve">
+    <value>Number of sensor pixels combined vertically. Match the light frames.</value>
+  </data>
+  <data name="LblSkyFlatReadoutModeTip" xml:space="preserve">
+    <value>Camera readout mode index for this filter. Use −1 for the profile’s imaging mode.</value>
+  </data>
+  <data name="LblSkyFlatSavedTip" xml:space="preserve">
+    <value>Number of accepted flats saved for this filter so far.</value>
+  </data>
+  <data name="LblSkyFlatObservedOpening" xml:space="preserve">
+    <value>Measured opening (Sun °)</value>
+  </data>
+  <data name="LblSkyFlatObservedClosing" xml:space="preserve">
+    <value>Measured closing (Sun °)</value>
+  </data>
+  <data name="LblSkyFlatSavedExposures" xml:space="preserve">
+    <value>Saved exposures (s)</value>
+  </data>
+  <data name="LblSkyFlatHistoryTip" xml:space="preserve">
+    <value>Recorded sessions for this profile. Opening and closing show the solar altitudes bracketing a measured transition.</value>
+  </data>
+  <data name="LblFilterType" xml:space="preserve">
+    <value>Filter type</value>
+  </data>
+  <data name="LblLuminance" xml:space="preserve">
+    <value>Luminance / Clear</value>
+  </data>
+  <data name="LblBroadband" xml:space="preserve">
+    <value>Broadband</value>
+  </data>
+  <data name="LblNarrowband" xml:space="preserve">
+    <value>Narrowband</value>
+  </data>
+  <data name="LblSkyFlatAutomaticOrder" xml:space="preserve">
+    <value>Choose filter automatically</value>
+  </data>
+  <data name="LblSkyFlatAutomaticPointing" xml:space="preserve">
+    <value>Point opposite the Sun</value>
+  </data>
+  <data name="LblSkyFlatSolarLower" xml:space="preserve">
+    <value>Lower Sun altitude</value>
+  </data>
+  <data name="LblSkyFlatSolarUpper" xml:space="preserve">
+    <value>Upper Sun altitude</value>
+  </data>
+  <data name="LblSkyFlatAltitude" xml:space="preserve">
+    <value>Altitude opposite the Sun</value>
+  </data>
+  <data name="LblSkyFlatTolerance" xml:space="preserve">
+    <value>Recenter beyond</value>
+  </data>
+  <data name="LblSkyFlatTraining" xml:space="preserve">
+    <value>Trained Sky Flats</value>
+  </data>
+  <data name="LblSkyFlatForecast" xml:space="preserve">
+    <value>Estimate selected filters</value>
+  </data>
+  <data name="LblSkyFlatOpening" xml:space="preserve">
+    <value>Opening</value>
+  </data>
+  <data name="LblSkyFlatClosing" xml:space="preserve">
+    <value>Closing</value>
+  </data>
+  <data name="LblSkyFlatNights" xml:space="preserve">
+    <value>Observed nights</value>
+  </data>
+  <data name="LblSkyFlatNote" xml:space="preserve">
+    <value>Session note</value>
+  </data>
+  <data name="LblSkyFlatClear" xml:space="preserve">
+    <value>Forget selected filter history</value>
+  </data>
+  <data name="LblSkyFlatReload" xml:space="preserve">
+    <value>Load profile filters</value>
+  </data>
+  <data name="LblSkyFlatSaved" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="LblSkyFlatTarget" xml:space="preserve">
+    <value>Target (fraction)</value>
+  </data>
+  <data name="LblSkyFlatBand" xml:space="preserve">
+    <value>Tolerance (fraction)</value>
+  </data>
+  <data name="LblSkyFlatMinimum" xml:space="preserve">
+    <value>Min (s)</value>
+  </data>
+  <data name="LblSkyFlatMaximum" xml:space="preserve">
+    <value>Max (s)</value>
+  </data>
+  <data name="LblSkyFlatModeIndex" xml:space="preserve">
+    <value>Readout mode (−1 = profile)</value>
+  </data>
+  <data name="LblSkyFlatEquipmentChanged" xml:space="preserve">
+    <value>Sky flat session interrupted by a profile, safety or equipment change.</value>
+  </data>
+  <data name="LblSkyFlatMountUnavailable" xml:space="preserve">
+    <value>The mount could not complete the sky flat pointing or dither.</value>
+  </data>
+  <data name="LblSkyFlatDomeUnavailable" xml:space="preserve">
+    <value>The enclosure is closed, moving or outside its alignment tolerance.</value>
+  </data>
+  <data name="LblSkyFlatBelowHorizon" xml:space="preserve">
+    <value>The sky flat pointing is below the configured horizon.</value>
+  </data>
+  <data name="LblSkyFlatProfileUnavailable" xml:space="preserve">
+    <value>The active profile does not support sky flat training.</value>
+  </data>
+  <data name="LblSkyFlatInvalidSession" xml:space="preserve">
+    <value>Check the selected filters, counts, exposure limits, camera settings and pointing or solar altitude bounds.</value>
+  </data>
+  <data name="LblSkyFlatFilterUnavailable" xml:space="preserve">
+    <value>The requested sky flat filter could not be resolved on the connected wheel.</value>
+  </data>
+  <data name="LblSkyFlatWindowClosed" xml:space="preserve">
+    <value>Twilight window closed</value>
+  </data>
+  <data name="LblSkyFlatNoWindow" xml:space="preserve">
+    <value>No usable interval in the selected twilight</value>
+  </data>
+  <data name="LblSkyFlatWaiting" xml:space="preserve">
+    <value>Waiting for the next sky flat measurement at {0:T}</value>
+  </data>
+  <data name="LblSkyFlatMetering" xml:space="preserve">
+    <value>{0} · {1:0.###} s · {2}/{3} saved</value>
+  </data>
+  <data name="LblSkyFlatComplete" xml:space="preserve">
+    <value>Sky flat session complete</value>
+  </data>
+  <data name="LblSkyFlatInvalidMeasurement" xml:space="preserve">
+    <value>The camera returned invalid sky flat statistics.</value>
+  </data>
+  <data name="LblSkyFlatHistoryHint" xml:space="preserve">
+    <value>Filter type hint</value>
+  </data>
+  <data name="LblSkyFlatMeasured" xml:space="preserve">
+    <value>Measured sky</value>
+  </data>
+  <data name="LblSkyFlatBasis" xml:space="preserve">
+    <value>Estimate based on</value>
+  </data>
+  <data name="LblSkyFlatBinX" xml:space="preserve">
+    <value>Bin X</value>
+  </data>
+  <data name="LblSkyFlatBinY" xml:space="preserve">
+    <value>Bin Y</value>
+  </data>
+  <data name="LblSkyFlatExhausted" xml:space="preserve">
+    <value>Sky brightness passed the exposure limits of all remaining filters</value>
+  </data>
+  <data name="LblSkyFlatOverallWindow" xml:space="preserve">
+    <value>Local twilight {0:g} – {1:t}. Estimated first opening {2}, last closing {3}.</value>
+  </data>
+  <data name="LblSkyFlatListedOrder" xml:space="preserve">
+    <value>listed order</value>
+  </data>
+  <data name="LblSkyFlatUrgency" xml:space="preserve">
+    <value>estimated time remaining</value>
+  </data>
+  <data name="LblSkyFlatProbe" xml:space="preserve">
+    <value>unmetered filter</value>
+  </data>
+  <data name="LblSkyFlatSwitching" xml:space="preserve">
+    <value>Selecting {0} ({1})</value>
+  </data>
 </root>

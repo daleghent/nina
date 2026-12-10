@@ -219,6 +219,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            GetSwitchFilterItem().CheckFlatFilter();
+
             IProgress<ApplicationStatus> localProgress = new Progress<ApplicationStatus>(x => {
                 x.Source = Loc.Instance["Lbl_SequenceItem_FlatDevice_AutoBrightnessFlat_Name"];
                 progress?.Report(x);

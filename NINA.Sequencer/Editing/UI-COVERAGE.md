@@ -106,6 +106,7 @@ When adding a core input, run the catalog test and inspect its `AUDIT` row. Chec
 | OpenCover | 0 | No parameter inputs |
 | SetBrightness | 1 | SetBrightness.BrightnessExpression |
 | SkyFlat | 13 | SkyFlat.MinExposure, SkyFlat.MaxExposure, SkyFlat.HistogramTargetPercentage, SkyFlat.HistogramTolerancePercentage, SkyFlat.ShouldDither, SkyFlat.DitherPixels, SkyFlat.DitherSettleTime, LoopCondition.IterationsExpression, SwitchFilter.ComboBoxText, TakeExposure.Binning, TakeExposure.Gain, TakeExposure.GainExpression, TakeExposure.OffsetExpression |
+| TwilightSkyFlatSession | 11 | SkyFlatSessionOptions.Dawn, SkyFlatSessionOptions.AutomaticPointing, SkyFlatSessionOptions.AutomaticOrder, SkyFlatSessionOptions.Dither, SkyFlatSessionOptions.LowerSunAltitude, SkyFlatSessionOptions.UpperSunAltitude, SkyFlatSessionOptions.PointingAltitude, SkyFlatSessionOptions.RecenterTolerance, SkyFlatFilter.Enabled, SkyFlatFilter.Enabled, TwilightSkyFlatSession.Note |
 | ToggleLight | 1 | ToggleLight.OnOff |
 | TrainedDarkFlatExposure | 7 | LoopCondition.IterationsExpression, SwitchFilter.ComboBoxText, TakeExposure.Binning, TakeExposure.Gain, TakeExposure.GainExpression, TakeExposure.OffsetExpression, TrainedDarkFlatExposure.KeepPanelClosed |
 | TrainedFlatExposure | 7 | LoopCondition.IterationsExpression, SwitchFilter.ComboBoxText, TakeExposure.Binning, TakeExposure.Gain, TakeExposure.GainExpression, TakeExposure.OffsetExpression, TrainedFlatExposure.KeepPanelClosed |

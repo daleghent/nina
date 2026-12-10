@@ -16,6 +16,11 @@ using Newtonsoft.Json;
 using NINA.Core.Enum;
 using NINA.Core.Model;
 using NINA.Sequencer.Container;
+using NINA.Equipment.Exceptions;
+using NINA.Equipment.Model;
+using NINA.Sequencer.SequenceItem.FilterWheel;
+using NINA.Sequencer.SequenceItem.Imaging;
+using NINA.ViewModel.Sequencer.SimpleSequence;
 using NINA.Sequencer.Validations;
 using NINA.Core.Utility;
 using System;
@@ -223,6 +228,10 @@ namespace NINA.Sequencer.SequenceItem {
                     var root = ItemUtility.GetRootContainer(this.Parent);
 
                     try {
+                        if (!ContinuesOpaqueFilterSeries()) {
+                            await OpaqueFilterSeries.RestorePending();
+                        }
+
                         Logger.Info($"Starting {this}");
                         if (this is IValidatable && !(this is ISequenceContainer)) {
                             var validatable = this as IValidatable;
@@ -291,6 +300,10 @@ namespace NINA.Sequencer.SequenceItem {
                         if (!success) {
                             RunErrorBehavior(root);
                         }
+                    } catch (CameraExposureFailedException ex) {
+                        RunErrorBehavior(root);
+                        Logger.Error(ex);
+                        root?.RaiseFailureEvent(this, ex);
                     } catch (SequenceEntityFailedException ex) {
                         Logger.Error($"Failed: {this} - " + ex.Message);
                         Status = SequenceEntityStatus.FAILED;                        
@@ -324,6 +337,16 @@ namespace NINA.Sequencer.SequenceItem {
                 }
             }
         }
+
+        private bool ContinuesOpaqueFilterSeries() => this switch {
+            TakeExposure exposure => exposure.UsesOpaqueFilter,
+            TakeManyExposures many => many.GetTakeExposure().UsesOpaqueFilter,
+            SmartExposure smart => smart.GetTakeExposure().UsesOpaqueFilter,
+            ISimpleExposure simple => simple.GetTakeExposure() is TakeExposure { UsesOpaqueFilter: true },
+            SwitchFilter change => change.ManagedByDarkExposure,
+            ISequenceContainer => this is not IImmutableContainer,
+            _ => false
+        };
 
         private async Task<bool> SkipToEndOfSequence(ISequenceRootContainer root) {
             var startContainer = root.Items[0] as ISequenceContainer;

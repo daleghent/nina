@@ -94,6 +94,19 @@ namespace NINA.Profile {
             }
         }
 
+        private bool useOpaqueFilterForDarkAndBias;
+
+        [DataMember]
+        public bool UseOpaqueFilterForDarkAndBias {
+            get => useOpaqueFilterForDarkAndBias;
+            set {
+                if (useOpaqueFilterForDarkAndBias != value) {
+                    useOpaqueFilterForDarkAndBias = value;
+                    RaisePropertyChanged();
+                }
+            }
+        }
+
         private bool unidirectional;
 
         [DataMember]
