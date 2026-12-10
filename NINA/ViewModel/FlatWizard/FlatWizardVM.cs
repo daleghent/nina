@@ -128,6 +128,7 @@ namespace NINA.ViewModel.FlatWizard {
         private readonly IMyMessageBoxVM messageBox;
         private readonly INighttimeCalculator nighttimeCalculator;
         private readonly ISymbolBroker symbolBroker;
+        private IFilterWheelSettings watchedWheelSettings;
         private ObserveAllCollection<FilterInfo> watchedFilterList;
 
         public FlatWizardVM(IProfileService profileService,
@@ -166,27 +167,9 @@ namespace NINA.ViewModel.FlatWizard {
             FlatWizardMode = profileService.ActiveProfile.FlatWizardSettings.FlatWizardMode;
 
             SkySettings = (profileService.ActiveProfile.FlatWizardSettings as IHasSkyFlatSettings)?.SkyFlats;
-            profileService.ProfileChanged += (sender, args) => {
-                SkyForecast = [];
-                SkySessionNote = null;
-                SkySessionResult = null;
-                SkySettings = (profileService.ActiveProfile.FlatWizardSettings as IHasSkyFlatSettings)?.SkyFlats;
-                RaisePropertyChanged(nameof(FlatWizardMode));
-                RaisePropertyChanged(nameof(StartFlatExposureTooltip));
-                RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
-                UpdateSingleFlatWizardFilterSettings();
-                watchedFilterList.CollectionChanged -= FiltersCollectionChanged;
-                watchedFilterList = profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters;
-                watchedFilterList.CollectionChanged += FiltersCollectionChanged;
-                UpdateFilterWheelsSettings();
-            };
-
-            watchedFilterList = profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters;
-            watchedFilterList.CollectionChanged += FiltersCollectionChanged;
-
-            // first update filters
+            profileService.ProfileChanged += ProfileChanged;
             UpdateSingleFlatWizardFilterSettings();
-            UpdateFilterWheelsSettings();
+            WatchFilterWheelSettings();
 
             // then register consumers and get the cameraInfo so it's populated to all filters including the singleflatwizardfiltersettings
             this.cameraMediator = cameraMediator;
@@ -208,8 +191,54 @@ namespace NINA.ViewModel.FlatWizard {
             TargetName = "FlatWizard";
         }
 
+        private void ProfileChanged(object sender, EventArgs e) {
+            SkyForecast = [];
+            SkySessionNote = null;
+            SkySessionResult = null;
+            SkySettings = (profileService.ActiveProfile.FlatWizardSettings as IHasSkyFlatSettings)?.SkyFlats;
+            RaisePropertyChanged(nameof(FlatWizardMode));
+            RaisePropertyChanged(nameof(StartFlatExposureTooltip));
+            RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
+            UpdateSingleFlatWizardFilterSettings();
+            WatchFilterWheelSettings();
+        }
+
+        private void WatchFilterWheelSettings() {
+            if (watchedWheelSettings != null) {
+                watchedWheelSettings.PropertyChanged -= WheelSettingsChanged;
+            }
+
+            watchedWheelSettings = profileService.ActiveProfile.FilterWheelSettings;
+            watchedWheelSettings.PropertyChanged += WheelSettingsChanged;
+            WatchFilterList();
+        }
+
+        private void WheelSettingsChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e) {
+            if (e.PropertyName == nameof(IFilterWheelSettings.FilterWheelFilters) && watchedFilterList != watchedWheelSettings.FilterWheelFilters) {
+                var dispatcher = Application.Current?.Dispatcher;
+                if (dispatcher != null && !dispatcher.CheckAccess()) {
+                    dispatcher.Invoke(WatchFilterList);
+                } else {
+                    WatchFilterList();
+                }
+            }
+        }
+
+        private void WatchFilterList() {
+            if (watchedFilterList != null) {
+                watchedFilterList.CollectionChanged -= FiltersCollectionChanged;
+            }
+
+            watchedFilterList = watchedWheelSettings.FilterWheelFilters;
+            watchedFilterList.CollectionChanged += FiltersCollectionChanged;
+            UpdateFilterWheelsSettings();
+        }
+
         public void Dispose() {
+            profileService.ProfileChanged -= ProfileChanged;
             SkySettings = null;
+            watchedWheelSettings.PropertyChanged -= WheelSettingsChanged;
+            watchedFilterList.CollectionChanged -= FiltersCollectionChanged;
             imagingVM.Dispose();
             cameraMediator.RemoveConsumer(this);
             filterWheelMediator.RemoveConsumer(this);

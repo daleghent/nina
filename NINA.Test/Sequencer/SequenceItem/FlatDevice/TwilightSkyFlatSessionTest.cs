@@ -566,6 +566,18 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             wizard.Filters[0].IsChecked.Should().BeTrue();
             profile.FilterWheelSettings.FilterWheelFilters.RemoveAt(profile.FilterWheelSettings.FilterWheelFilters.Count - 1);
             wizard.Filters[0].IsChecked.Should().BeTrue();
+
+            var importedFilters = new ObserveAllCollection<FilterInfo>();
+            foreach (var filter in profile.FilterWheelSettings.FilterWheelFilters) {
+                importedFilters.Add(filter);
+            }
+
+            var importedSlot = new FilterInfo("imported slot", 0, 4);
+            importedFilters.Add(importedSlot);
+            profile.FilterWheelSettings.FilterWheelFilters = importedFilters;
+            wizard.FilterInfos.Should().Contain(importedSlot);
+            importedFilters.Remove(importedSlot);
+            wizard.FilterInfos.Should().NotContain(importedSlot);
             wizard.FilterInfos.Select(f => f.Name).Should().Equal("opaque", "clear");
             var blocker = profile.FilterWheelSettings.FilterWheelFilters.Last();
             blocker.FilterType = null;
