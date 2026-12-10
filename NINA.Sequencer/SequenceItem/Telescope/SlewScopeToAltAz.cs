@@ -159,11 +159,14 @@ namespace NINA.Sequencer.SequenceItem.Telescope {
                 throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
             }
             var stoppedGuiding = await guiderMediator.StopGuiding(token);
-            if (telescopeMediator.GetInfo().CanSlewAltAz) {
-                await telescopeMediator.SlewToTopocentricCoordinates(Coordinates.Coordinates, token);
-            } else {
-                await telescopeMediator.SlewToCoordinatesAsync(Coordinates.Coordinates, token);
+            bool moved = telescopeMediator.GetInfo().CanSlewAltAz
+                ? await telescopeMediator.SlewToTopocentricCoordinates(Coordinates.Coordinates, token)
+                : await telescopeMediator.SlewToCoordinatesAsync(Coordinates.Coordinates, token);
+            token.ThrowIfCancellationRequested();
+            if (!moved) {
+                throw new SequenceEntityFailedException(Loc.Instance["LblSlewFailed"]);
             }
+
             if (tracking != telescopeMediator.GetInfo().TrackingEnabled) {
                 telescopeMediator.SetTrackingEnabled(tracking);
             }

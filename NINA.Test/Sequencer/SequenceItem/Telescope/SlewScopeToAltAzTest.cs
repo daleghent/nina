@@ -36,7 +36,28 @@ namespace NINA.Test.Sequencer.SequenceItem.Telescope {
             profileServiceMock.SetupGet(x => x.ActiveProfile.AstrometrySettings.Latitude).Returns(10);
             profileServiceMock.SetupGet(x => x.ActiveProfile.AstrometrySettings.Longitude).Returns(20);
             telescopeMediatorMock = new Mock<ITelescopeMediator>();
+            telescopeMediatorMock.Setup(x => x.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+#pragma warning disable CS0612 // Cover the legacy horizontal-coordinate overload used by this instruction.
+            telescopeMediatorMock.Setup(x => x.SlewToCoordinatesAsync(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+#pragma warning restore CS0612
             guiderMediatorMock = new Mock<IGuiderMediator>();
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task RejectedSlewStopsBeforeTrackingOrGuiding(bool nativeAltAz) {
+            telescopeMediatorMock.Setup(x => x.GetInfo()).Returns(new TelescopeInfo { Connected = true, CanSlewAltAz = nativeAltAz });
+            guiderMediatorMock.Setup(x => x.StopGuiding(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            telescopeMediatorMock.Setup(x => x.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+#pragma warning disable CS0612 // Cover the legacy horizontal-coordinate overload used by this instruction.
+            telescopeMediatorMock.Setup(x => x.SlewToCoordinatesAsync(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+#pragma warning restore CS0612
+            var sut = new SlewScopeToAltAz(profileServiceMock.Object, telescopeMediatorMock.Object, guiderMediatorMock.Object);
+
+            Func<Task> execute = () => sut.Execute(default, default);
+            await execute.Should().ThrowAsync<SequenceEntityFailedException>();
+            telescopeMediatorMock.Verify(x => x.SetTrackingEnabled(It.IsAny<bool>()), Times.Never);
+            guiderMediatorMock.Verify(x => x.StartGuiding(false, null, It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]
