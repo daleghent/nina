@@ -820,11 +820,21 @@ namespace NINA.ViewModel.FlatWizard {
 
         private void UpdateFilterWheelsSettings() {
             var selectedFilter = SelectedFilter?.Position;
+            var previous = Filters.ToList();
             Filters.Clear();
-            foreach (var filter in profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Where(f => !f.IsOpaque)
-                .Select(s => new FlatWizardFilterSettingsWrapper(s, s.FlatWizardFilterSettings, GetBitDepth(),
-                    CameraInfo, flatDeviceInfo))) {
-                Filters.Add(filter);
+            foreach (var filter in profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Where(f => !f.IsOpaque)) {
+                var row = previous.FirstOrDefault(r => r.Filter == filter && r.Settings == filter.FlatWizardFilterSettings);
+                if (row == null) {
+                    row = new FlatWizardFilterSettingsWrapper(filter, filter.FlatWizardFilterSettings, GetBitDepth(), CameraInfo, flatDeviceInfo);
+                } else {
+                    previous.Remove(row);
+                }
+
+                Filters.Add(row);
+            }
+
+            foreach (var removed in previous) {
+                removed.DetachSettings();
             }
 
             SelectedFilter = Filters.FirstOrDefault(f => f.Filter?.Position == selectedFilter)?.Filter;

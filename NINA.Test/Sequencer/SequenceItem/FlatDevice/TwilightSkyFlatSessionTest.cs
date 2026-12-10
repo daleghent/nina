@@ -561,6 +561,11 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 Mock.Of<IMyMessageBoxVM>(), null!, Mock.Of<IImageSaveMediator>(), null!, controller);
             wizard.FlatWizardMode = FlatWizardMode.SKYFLAT;
             wizard.MultiFilterTab = 1;
+            wizard.Filters[0].IsChecked = true;
+            profile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo("extra slot", 0, 3));
+            wizard.Filters[0].IsChecked.Should().BeTrue();
+            profile.FilterWheelSettings.FilterWheelFilters.RemoveAt(profile.FilterWheelSettings.FilterWheelFilters.Count - 1);
+            wizard.Filters[0].IsChecked.Should().BeTrue();
             wizard.FilterInfos.Select(f => f.Name).Should().Equal("opaque", "clear");
             var blocker = profile.FilterWheelSettings.FilterWheelFilters.Last();
             blocker.FilterType = null;

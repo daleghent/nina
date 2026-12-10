@@ -108,6 +108,12 @@ namespace NINA.ViewModel.FlatWizard {
             }
         }
 
+        internal void DetachSettings() {
+            if (settings != null) {
+                settings.PropertyChanged -= Settings_PropertyChanged;
+            }
+        }
+
         private void Settings_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e) {
             RaisePropertyChanged(nameof(HistogramMeanTargetADU));
             RaisePropertyChanged(nameof(HistogramToleranceADU));
