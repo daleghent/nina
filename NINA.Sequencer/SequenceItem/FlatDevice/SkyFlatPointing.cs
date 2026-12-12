@@ -39,6 +39,36 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             return mount;
         }
 
+        public async Task Park(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            bool NeedsPark() {
+                if (RequireStationaryMount(allowParked: true).AtPark) {
+                    return false;
+                }
+
+                CheckSafety(token);
+                CheckEnclosure();
+                return true;
+            }
+
+            if (!NeedsPark()) {
+                return;
+            }
+
+            if (guider.GetInfo().Connected) {
+                await guider.StopGuiding(token);
+                if (!NeedsPark()) {
+                    return;
+                }
+            }
+
+            bool parked = await telescope.ParkTelescope(progress, token);
+            token.ThrowIfCancellationRequested();
+
+            if (!parked) {
+                throw new SequenceEntityFailedException(Loc.Instance["LblSkyFlatParkFailed"]);
+            }
+        }
+
         private TopocentricCoordinates GetTargetAboveHorizon(ObserverInfo site, DateTime utc, double altitude) {
             var target = TwilightFlatWindow.Pointing(utc, site, altitude);
             var horizon = profiles.ActiveProfile.AstrometrySettings.Horizon;

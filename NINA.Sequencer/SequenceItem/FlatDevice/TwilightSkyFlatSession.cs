@@ -165,7 +165,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 }
             }
 
-            Result = await controller.Run(Options, rows, RunProgress, targetName, Note, FillMetadata, progress, token);
+            Result = await controller.Run(Options, rows, RunProgress, targetName, Note, FillMetadata, progress, token,
+                isLastAttempt: IsLastAttempt);
             progress?.Report(new ApplicationStatus { Source = Loc.Instance["LblSkyFlatSession"], Status = Result });
             if (rows.Any(x => x.Saved < x.Count)) {
                 Notification.ShowWarning(Result);

@@ -4,6 +4,7 @@ using NINA.Core.Model;
 using NINA.Core.MyMessageBox;
 using NINA.Core.Model.Equipment;
 using NINA.Core.Utility;
+using NINA.Core.Utility.Notification;
 using NINA.Equipment.Equipment.MyCamera;
 using NINA.Equipment.Interfaces;
 using NINA.Equipment.Interfaces.Mediator;
@@ -70,10 +71,14 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 return Loc.Instance["LblSkyFlatFilterUnavailable"];
             }
 
-            if (options.AutomaticPointing || options.Dither) {
+            if (options.AutomaticPointing || options.Dither || options.ParkAfterSession) {
                 var mount = telescope.GetInfo();
+                if (!mount.Connected) {
+                    return Loc.Instance["LblTelescopeNotConnected"];
+                }
+
                 bool canUnpark = options.AutomaticPointing && options.UnparkBeforeSlew;
-                if (!mount.Connected || (mount.AtPark && !canUnpark)) {
+                if (mount.AtPark && !canUnpark && (options.AutomaticPointing || options.Dither)) {
                     return Loc.Instance["LblSkyFlatMountUnavailable"];
                 }
 
@@ -92,32 +97,63 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
         internal async Task<string> Run(SkyFlatSessionOptions options, IReadOnlyList<SkyFlatFilter> rows, SkyFlatRun run,
             string targetName, string note, Action<ImageMetaData> metadata, IProgress<ApplicationStatus> progress,
-            CancellationToken token, Func<CancellationToken, Task> waitWhilePaused = null, IImagingMediator preview = null) {
+            CancellationToken token, Func<CancellationToken, Task> waitWhilePaused = null, IImagingMediator preview = null,
+            bool isLastAttempt = true) {
             var requestedProfile = Profile;
             var armed = Now;
             var snapshot = options.Copy();
             await ownership.WaitAsync(token);
-            using var active = CancellationTokenSource.CreateLinkedTokenSource(token);
-            void Changed(object sender, EventArgs e) => active.Cancel();
-            Task Disconnected(object sender, EventArgs e) {
+
+            // Losing the camera or wheel ends capture but can still leave the mount available to park.
+            using var motion = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using var active = CancellationTokenSource.CreateLinkedTokenSource(motion.Token);
+
+            void Changed(object sender, EventArgs e) => motion.Cancel();
+
+            Task CaptureDisconnected(object sender, EventArgs e) {
                 active.Cancel();
+                return Task.CompletedTask;
+            }
+
+            Task Disconnected(object sender, EventArgs e) {
+                motion.Cancel();
                 return Task.CompletedTask;
             }
 
             void SafetyChanged(object sender, IsSafeEventArgs e) {
                 if (!e.IsSafe) {
-                    active.Cancel();
+                    motion.Cancel();
+                }
+            }
+
+            async Task FinishAttempt(SkyFlatPointing pointing, bool completed) {
+                if (motion.IsCancellationRequested || !snapshot.ParkAfterSession || run.ProfileId != requestedProfile.Id) {
+                    run.ParkPending = false;
+                    return;
+                }
+
+                if (!run.ParkPending || (!completed && !isLastAttempt)) {
+                    return;
+                }
+
+                run.ParkPending = false;
+                try {
+                    await pointing.Park(progress, motion.Token);
+                } catch (Exception ex) when (!completed) {
+                    // Preserve the acquisition failure for the caller's error handling.
+                    Logger.Error(Loc.Instance["LblSkyFlatParkFailed"], ex);
+                    Notification.ShowError(Loc.Instance["LblSkyFlatParkFailed"]);
                 }
             }
 
             bool needsWheel = rows.Any(x => x.FilterId != Guid.Empty);
-            bool needsMount = snapshot.AutomaticPointing || snapshot.Dither;
+            bool needsMount = snapshot.AutomaticPointing || snapshot.Dither || snapshot.ParkAfterSession;
             try {
                 profiles.ProfileChanged += Changed;
                 profiles.LocationChanged += Changed;
-                camera.Disconnected += Disconnected;
+                camera.Disconnected += CaptureDisconnected;
                 if (needsWheel) {
-                    wheel.Disconnected += Disconnected;
+                    wheel.Disconnected += CaptureDisconnected;
                 }
                 if (needsMount) {
                     telescope.Disconnected += Disconnected;
@@ -130,19 +166,28 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     throw new SequenceEntityFailedException(Loc.Instance["LblSkyFlatEquipmentChanged"]);
                 }
 
-                string issue = Validate(snapshot, rows);
-                if (issue != null) {
-                    throw new SequenceEntityFailedException(issue);
-                }
+                using var pointing = new SkyFlatPointing(profiles, telescope, dome, follower, guider, safety);
+                bool completed = false;
+                try {
+                    string issue = Validate(snapshot, rows);
+                    if (issue != null) {
+                        throw new SequenceEntityFailedException(issue);
+                    }
 
-                return await Acquire(snapshot, rows, run, armed, targetName, note, metadata, progress, waitWhilePaused, preview ?? imaging, active.Token);
+                    var summary = await Acquire(snapshot, rows, run, armed, targetName, note, metadata, progress,
+                        waitWhilePaused, preview ?? imaging, pointing, active.Token);
+                    completed = true;
+                    return summary;
+                } finally {
+                    await FinishAttempt(pointing, completed);
+                }
             } catch (OperationCanceledException) when (!token.IsCancellationRequested && active.IsCancellationRequested) {
                 throw new SequenceEntityFailedException(Loc.Instance["LblSkyFlatEquipmentChanged"]);
             } finally {
                 profiles.ProfileChanged -= Changed;
                 profiles.LocationChanged -= Changed;
-                camera.Disconnected -= Disconnected;
-                wheel.Disconnected -= Disconnected;
+                camera.Disconnected -= CaptureDisconnected;
+                wheel.Disconnected -= CaptureDisconnected;
                 telescope.Disconnected -= Disconnected;
                 dome.Disconnected -= Disconnected;
                 safety.Disconnected -= Disconnected;
@@ -153,9 +198,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
         private async Task<string> Acquire(SkyFlatSessionOptions options, IReadOnlyList<SkyFlatFilter> rows, SkyFlatRun run, DateTime armed,
             string targetName, string note, Action<ImageMetaData> metadata, IProgress<ApplicationStatus> progress,
-            Func<CancellationToken, Task> waitWhilePaused, IImagingMediator preview, CancellationToken token) {
+            Func<CancellationToken, Task> waitWhilePaused, IImagingMediator preview, SkyFlatPointing pointing, CancellationToken token) {
             var profile = Profile;
-            using var pointing = new SkyFlatPointing(profiles, telescope, dome, follower, guider, safety);
             var site = Site(profile);
             var training = Training(profile);
             var device = camera.GetInfo();
@@ -176,6 +220,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             run.Longitude = site.Longitude;
             run.Elevation = site.Elevation;
             run.ArmedUtc ??= armed;
+            run.ParkPending = options.ParkAfterSession;
             var window = run.Window ??= TwilightFlatWindow.Find(run.ArmedUtc.Value, options.Dawn, options.LowerSunAltitude, options.UpperSunAltitude, Sun);
             var candidates = rows.Select(row => MakeCandidate(row, device, site, options)).ToArray();
             var reason = "LblSkyFlatWindowClosed";
@@ -433,6 +478,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         TwilightFlatWindow Window, DateTime? OpeningUtc, DateTime? ClosingUtc);
 
     public sealed class SkyFlatRun {
+        // Retain parking across live retries only. Loading saved progress must never start motion.
+        internal bool ParkPending { get; set; }
+
         public Guid Id { get; set; } = Guid.NewGuid();
         public Guid? ProfileId { get; set; }
         public string Camera { get; set; }

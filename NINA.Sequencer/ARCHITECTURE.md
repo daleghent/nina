@@ -166,4 +166,6 @@ The Flat Wizard and the exported `TwilightSkyFlatSession` instruction share a `S
 
 Automatic pointing can unpark a parked mount before its first slew. The optional shutter prompt runs before unparking so the dome and telescope mediators can enforce the profile's shutter interlocks. A connected safety monitor must report safe conditions before opening, unparking and slewing. Later recentering requires the mount to remain unparked and the shutter open.
 
+With `ParkAfterSession` enabled, the controller retains session ownership until the mount finishes parking. Full and partial results both end a session. A failed attempt only triggers parking when the sequencer has no retries left. Camera and filter wheel disconnects cancel capture, while cancellation by the caller, profile or site changes, and mount, dome or safety interruptions also cancel mount motion. A secondary parking failure must preserve the original acquisition error.
+
 The per-filter identity and optional throughput hint belong to the equipment profile. Training is stored in `FlatWizardSettings.SkyFlats`. The camera, wheel, site, twilight direction, pointing policy and capture settings select matching observations. Geometric solar-altitude crossings are calculated in `NINA.Astrometry.TwilightFlatWindow`.

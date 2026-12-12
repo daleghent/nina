@@ -140,6 +140,170 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         private Task<string> Run(SkyFlatFilter[] rows, SkyFlatRun? progress = null, CancellationToken token = default) =>
             controller.Run(options, rows, progress ?? new(), "twilight", "clear", null, null, token);
 
+        private void VerifyPark(Times times) {
+            telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), times);
+        }
+
+        [Test]
+        public async Task ParkWaitsForAllFiltersAndHoldsSessionUntilTheMountFinishes() {
+            mount.Connected = true;
+            options.ParkAfterSession = true;
+            var first = AddFilter("first", null);
+            var second = AddFilter("second", null);
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var parking = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => started.SetResult())
+                .Returns(parking.Task);
+
+            var session = Run([first, second]);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            first.Saved.Should().Be(1);
+            second.Saved.Should().Be(1);
+            VerifyPark(Times.Once());
+            session.IsCompleted.Should().BeFalse();
+
+            options.ParkAfterSession = false;
+            var next = Run([AddFilter("next", null)]);
+            captured.Should().HaveCount(2);
+            parking.SetResult(true);
+            await session;
+            await next;
+            captured.Should().HaveCount(3);
+            VerifyPark(Times.Once());
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task SequencerParksOnceAfterSuccessOrExhaustingRetries(bool recovers) {
+            mount.Connected = true;
+            History.ParkAfterSession = true;
+            var item = new TwilightSkyFlatSession(controller) { Attempts = 3 };
+            item.Filters.Add(new SkyFlatFilter { Count = 1 });
+            var events = new List<string>();
+            mean = _ => {
+                events.Add("capture");
+                return recovers && captured.Count == 2 ? 32768 : double.NaN;
+            };
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => {
+                    events.Add("park");
+                    return true;
+                });
+
+            await item.Run(null, CancellationToken.None);
+
+            if (recovers) {
+                events.Should().Equal("capture", "capture", "park");
+                item.Status.Should().Be(SequenceEntityStatus.FINISHED);
+            } else {
+                events.Should().Equal("capture", "capture", "capture", "park");
+                item.Status.Should().Be(SequenceEntityStatus.FAILED);
+            }
+        }
+
+        [Test]
+        public async Task FailedParkFailsAnOtherwiseSuccessfulSessionWithoutLosingSavedFrames() {
+            mount.Connected = true;
+            options.ParkAfterSession = true;
+            var row = new SkyFlatFilter { Count = 1 };
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            Func<Task> run = () => Run([row]);
+            await run.Should().ThrowAsync<SequenceEntityFailedException>().WithMessage(NINA.Core.Locale.Loc.Instance["LblSkyFlatParkFailed"]);
+            row.Saved.Should().Be(1);
+            VerifyPark(Times.Once());
+        }
+
+        [Test]
+        public async Task ParkFailureDoesNotReplaceTheOriginalSaveError() {
+            mount.Connected = true;
+            options.ParkAfterSession = true;
+            saves.Setup(s => s.SaveAndWait(It.IsAny<IImageData>(), It.IsAny<Task<IRenderedImage>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new IOException("disk unavailable"));
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("park failed"));
+
+            Func<Task> run = () => Run([new SkyFlatFilter { Count = 1 }]);
+            await run.Should().ThrowAsync<IOException>().WithMessage("disk unavailable");
+            VerifyPark(Times.Once());
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        public async Task WheelDisconnectStillParksWhenTheLastAttemptCannotCapture(int attempts) {
+            mount.Connected = true;
+            options.ParkAfterSession = true;
+            var item = new TwilightSkyFlatSession(controller) { Attempts = attempts, Options = options };
+            item.Filters.Add(AddFilter("filter", null));
+            mean = _ => {
+                wheelInfo.Connected = false;
+                wheel.Raise(w => w.Disconnected += null, wheel.Object, EventArgs.Empty);
+                return 32768;
+            };
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+
+            await item.Run(null, CancellationToken.None);
+            item.Status.Should().Be(SequenceEntityStatus.FAILED);
+            captured.Should().ContainSingle();
+            telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(),
+                It.Is<CancellationToken>(ct => !ct.IsCancellationRequested)), Times.Once);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task CancellationOrProfileChangeDoesNotStartAPark(bool userCancelled) {
+            using var cancel = new CancellationTokenSource();
+            mount.Connected = true;
+            options.ParkAfterSession = true;
+            mean = _ => {
+                if (userCancelled) {
+                    cancel.Cancel();
+                } else {
+                    profiles.Raise(p => p.ProfileChanged += null, EventArgs.Empty);
+                }
+
+                return 32768;
+            };
+
+            Func<Task> run = () => Run([new SkyFlatFilter()], token: cancel.Token);
+            if (userCancelled) {
+                await run.Should().ThrowAsync<OperationCanceledException>();
+            } else {
+                await run.Should().ThrowAsync<SequenceEntityFailedException>();
+            }
+
+            VerifyPark(Times.Never());
+        }
+
+        [Test]
+        public async Task SavedProgressDoesNotAuthorizeParkingWhenResumeFailsPreflight() {
+            mount.Connected = true;
+            options.ParkAfterSession = true;
+            var row = new SkyFlatFilter { Count = 1 };
+            var progress = new SkyFlatRun { ArmedUtc = Anchor, ProfileId = profile.Id, Camera = "another camera" };
+
+            Func<Task> resume = () => Run([row], progress);
+            await resume.Should().ThrowAsync<SequenceEntityFailedException>();
+            VerifyNoMotion();
+        }
+
+        [Test]
+        public async Task ParkingRequiresAConnectedMountAndSkipsAnAlreadyParkedMount() {
+            options.ParkAfterSession = true;
+            var row = new SkyFlatFilter { Count = 1 };
+            controller.Validate(options, [row]).Should().Be(NINA.Core.Locale.Loc.Instance["LblTelescopeNotConnected"]);
+
+            mount.Connected = true;
+            mount.AtPark = true;
+            await Run([row]);
+            row.Saved.Should().Be(1);
+            VerifyPark(Times.Never());
+        }
+
         [TestCase(false, "third", "unclassified", "first")]
         [TestCase(true, "first", "unclassified", "third")]
         public async Task TypeHintsChooseFirstProbesInBothDirections(bool dawn, string first, string second, string third) {
@@ -185,10 +349,15 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         [TestCase(true)]
         public async Task ConfirmedAdverseBoundaryEndsWithPartialQuota(bool dawn) {
             options.Dawn = dawn;
+            options.ParkAfterSession = true;
+            mount.Connected = true;
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             mean = _ => dawn ? 65535 : 0;
             var row = new SkyFlatFilter { Count = 4, Minimum = 1, Maximum = 1 };
             var summary = await Run([row]);
             summary.Should().Contain("0/4");
+            VerifyPark(Times.Once());
             captured.Should().HaveCount(2);
             row.Saved.Should().Be(0);
             (History.Observations[1].StartUtc - History.Observations[0].StartUtc).TotalSeconds.Should().BeGreaterThanOrEqualTo(15);
@@ -341,6 +510,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
 
             await Run([new SkyFlatFilter { Count = 2 }]);
             actions.Should().Equal("confirm", "open", "unpark", "slew");
+            VerifyPark(Times.Never());
             captured.Should().HaveCount(2);
         }
 
@@ -396,6 +566,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         }
 
         private void VerifyNoMotion() {
+            VerifyPark(Times.Never());
             dome.Verify(d => d.OpenShutter(It.IsAny<CancellationToken>()), Times.Never);
             telescope.Verify(t => t.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
             VerifyNoSlew();
@@ -469,6 +640,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         [TestCase(false)]
         public async Task LaterParkOrShutterClosureStopsTheSession(bool parked) {
             ConfigureParkedMount();
+            options.ParkAfterSession = true;
             mount.AtPark = false;
             enclosure.ShutterStatus = ShutterState.ShutterOpen;
             telescope.Setup(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
@@ -480,6 +652,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
 
             Func<Task> run = () => Run([new SkyFlatFilter { Count = 2 }]);
             await run.Should().ThrowAsync<SequenceEntityFailedException>();
+            VerifyPark(Times.Never());
             dome.Verify(d => d.OpenShutter(It.IsAny<CancellationToken>()), Times.Never);
             telescope.Verify(t => t.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
             captured.Should().ContainSingle();
@@ -605,6 +778,9 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                     return true;
                 });
             History.AutomaticOrder = true;
+            History.ParkAfterSession = true;
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
             var directory = Directory.CreateTempSubdirectory();
             profile.ImageFileSettings.FilePath = directory.FullName;
             var panel = new Mock<IFlatDeviceMediator>();
@@ -648,6 +824,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 telescope.Verify(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()), Times.Once);
                 evening.Select(x => x.FilterName).Should().Equal("opaque", "clear");
                 wizard.Sky.Result.Should().Contain("1/1");
+                VerifyPark(Times.Once());
                 wizard.Sky.Forecast.Should().HaveCount(2).And.OnlyContain(row => row.Nights == 1);
                 History.AutomaticPointing.Should().BeFalse();
                 panel.Invocations.Select(x => x.Method.Name).Should().OnlyContain(x => x == "RegisterConsumer");
@@ -660,6 +837,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 var item = new TwilightSkyFlatSession(controller);
                 item.RefreshFilters();
                 await item.Execute(null, CancellationToken.None);
+                VerifyPark(Times.Exactly(2));
                 History.Observations.Select(x => (x.FilterId, x.Exposure, x.Mean, x.Outcome))
                     .Should().Equal(evening.Select(x => (x.FilterId, x.Exposure, x.Mean, x.Outcome)));
             } finally {
@@ -717,6 +895,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             original.Options.UnparkBeforeSlew = true;
             original.Options.OfferToOpenShutter = true;
             original.Options.ParkAfterSession = true;
+            original.RunProgress.ParkPending = true;
             original.RunProgress.Window = new TwilightFlatWindow(Anchor, Anchor.AddMinutes(30), true);
             var restored = new TwilightSkyFlatSession(controller);
             JsonConvert.PopulateObject(JsonConvert.SerializeObject(original), restored);
@@ -727,6 +906,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             restored.Options.UnparkBeforeSlew.Should().BeTrue();
             restored.Options.OfferToOpenShutter.Should().BeTrue();
             restored.Options.ParkAfterSession.Should().BeTrue();
+            restored.RunProgress.ParkPending.Should().BeFalse();
             restored.RunProgress.Id.Should().Be(original.RunProgress.Id);
             restored.RunProgress.Window.Should().Be(original.RunProgress.Window);
         }

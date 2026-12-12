@@ -8454,6 +8454,9 @@ This is useful when a built-in trigger has the timing you need, but you want cus
   <data name="LblSkyFlatOfferToOpenShutter" xml:space="preserve">
     <value>Offer to open a closed dome shutter</value>
   </data>
+  <data name="LblSkyFlatParkFailed" xml:space="preserve">
+    <value>Could not park the mount after sky flats.</value>
+  </data>
   <data name="LblSkyFlatConfirmOpenShutter" xml:space="preserve">
     <value>The dome shutter is closed. Open it before slewing to the sky-flat null point?</value>
   </data>

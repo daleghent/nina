@@ -110,6 +110,9 @@ namespace NINA.Sequencer.SequenceItem {
 
         private int attempts = 1;
 
+        // Direct Execute calls have no enclosing retry loop.
+        private protected bool IsLastAttempt { get; private set; } = true;
+
         [JsonProperty]
         public virtual int Attempts {
             get => attempts;
@@ -247,6 +250,7 @@ namespace NINA.Sequencer.SequenceItem {
 
                         var success = false;
                         for (int i = 0; i < Attempts; i++) {
+                            IsLastAttempt = i == Attempts - 1;
                             using var checkTokenSource = new CancellationTokenSource();
                             var checkTimeout = TimeSpan.FromMinutes(2);
                             try {
@@ -328,6 +332,7 @@ namespace NINA.Sequencer.SequenceItem {
                             Logger.Debug($"Skipped {this}");
                         }
                     } finally {
+                        IsLastAttempt = true;
                         resetOnCancel = false;
                         progress?.Report(new ApplicationStatus());
                         if (root != null && !(this is ISequenceContainer)) {
