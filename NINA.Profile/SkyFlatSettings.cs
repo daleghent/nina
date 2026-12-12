@@ -24,6 +24,9 @@ namespace NINA.Profile {
         public partial bool OfferToOpenShutter { get; set; }
 
         [DataMember, ObservableProperty]
+        public partial bool ParkAfterSession { get; set; }
+
+        [DataMember, ObservableProperty]
         public partial bool AutomaticOrder { get; set; }
 
         [DataMember, ObservableProperty]
@@ -48,6 +51,7 @@ namespace NINA.Profile {
                 AutomaticPointing = AutomaticPointing,
                 UnparkBeforeSlew = UnparkBeforeSlew,
                 OfferToOpenShutter = OfferToOpenShutter,
+                ParkAfterSession = ParkAfterSession,
                 AutomaticOrder = AutomaticOrder,
                 UpperSunAltitude = UpperSunAltitude,
                 LowerSunAltitude = LowerSunAltitude,

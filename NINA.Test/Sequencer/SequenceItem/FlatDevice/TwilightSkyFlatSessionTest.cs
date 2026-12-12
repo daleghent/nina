@@ -541,9 +541,11 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
 
             History.UnparkBeforeSlew = true;
             History.OfferToOpenShutter = true;
+            History.ParkAfterSession = true;
             var restored = RoundTrip((FlatWizardSettings)profile.FlatWizardSettings);
             restored.SkyFlats.UnparkBeforeSlew.Should().BeTrue();
             restored.SkyFlats.OfferToOpenShutter.Should().BeTrue();
+            restored.SkyFlats.ParkAfterSession.Should().BeTrue();
             restored.SkyFlats.Observations.Should().Equal(History.Observations);
             restored.SkyFlats.LowerSunAltitude.Should().Be(-12);
             var f = RoundTrip(profile.FilterWheelSettings.FilterWheelFilters.Single());
@@ -570,14 +572,17 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             item.Options.Dawn = true;
             item.Options.UnparkBeforeSlew = true;
             item.Options.OfferToOpenShutter = true;
+            item.Options.ParkAfterSession = true;
             var clone = (TwilightSkyFlatSession)item.Clone();
             clone.Options.Dawn.Should().BeTrue();
             clone.Options.UnparkBeforeSlew.Should().BeTrue();
             clone.Options.OfferToOpenShutter.Should().BeTrue();
+            clone.Options.ParkAfterSession.Should().BeTrue();
             clone.Options.Should().NotBeSameAs(item.Options);
             clone.Filters[0].Saved.Should().Be(0);
             clone.RunProgress.Id.Should().NotBe(item.RunProgress.Id);
             item.ResetProgress();
+            item.Options.ParkAfterSession.Should().BeTrue();
             item.Filters[0].Saved.Should().Be(0);
         }
 
@@ -711,6 +716,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             original.Options.Dawn = true;
             original.Options.UnparkBeforeSlew = true;
             original.Options.OfferToOpenShutter = true;
+            original.Options.ParkAfterSession = true;
             original.RunProgress.Window = new TwilightFlatWindow(Anchor, Anchor.AddMinutes(30), true);
             var restored = new TwilightSkyFlatSession(controller);
             JsonConvert.PopulateObject(JsonConvert.SerializeObject(original), restored);
@@ -720,6 +726,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             restored.Options.Dawn.Should().BeTrue();
             restored.Options.UnparkBeforeSlew.Should().BeTrue();
             restored.Options.OfferToOpenShutter.Should().BeTrue();
+            restored.Options.ParkAfterSession.Should().BeTrue();
             restored.RunProgress.Id.Should().Be(original.RunProgress.Id);
             restored.RunProgress.Window.Should().Be(original.RunProgress.Window);
         }
@@ -742,6 +749,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             settings.AutomaticPointing.Should().BeFalse();
             settings.UnparkBeforeSlew.Should().BeFalse();
             settings.OfferToOpenShutter.Should().BeFalse();
+            settings.ParkAfterSession.Should().BeFalse();
             settings.Observations.Should().BeEmpty();
             var filter = LoadLegacy(new FilterInfo { Name = "custom", FilterType = FilterType.Opaque }, "SkyFlatId", "FilterType");
             filter.SkyFlatId.Should().NotBeEmpty();
