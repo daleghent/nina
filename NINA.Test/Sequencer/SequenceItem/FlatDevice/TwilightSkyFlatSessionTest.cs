@@ -760,6 +760,27 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         }
 
         [Test, NonParallelizable]
+        public async Task WizardRejectsUncheckedFiltersBeforeStartingASkySession() {
+            profile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo("Red", 0, 0) { FilterType = FilterType.Broadband });
+            profile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo("Ha", 0, 1) { FilterType = FilterType.Narrowband });
+            var directory = Directory.CreateTempSubdirectory();
+            try {
+                profile.ImageFileSettings.FilePath = directory.FullName;
+                using var wizard = FlatWizardTestFactory.Create(profiles.Object, skySessions: controller);
+                wizard.FlatWizardMode = FlatWizardMode.SKYFLAT;
+                wizard.MultiFilterTab = 1;
+                profiles.Invocations.Clear();
+
+                var started = await wizard.StartFlatMagic(wizard.Filters, default);
+
+                started.Should().BeFalse();
+                profiles.VerifyAdd(p => p.LocationChanged += It.IsAny<EventHandler>(), Times.Never);
+            } finally {
+                directory.Delete(true);
+            }
+        }
+
+        [Test, NonParallelizable]
         public async Task WizardAndSequencerUseTheSameFilterChoicesAndTraining() {
             AddFilter("opaque", FilterType.Narrowband);
             AddFilter("clear", FilterType.Luminance);
@@ -816,6 +837,9 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 row.IsChecked = true;
             }
 
+            var uncheckedFilter = new FilterInfo("Red", 0, 3) { FilterType = FilterType.Broadband };
+            profile.FilterWheelSettings.FilterWheelFilters.Add(uncheckedFilter);
+
             try {
                 (await wizard.StartFlatMagic(wizard.Filters, new Nito.AsyncEx.PauseTokenSource().Token)).Should().BeTrue();
                 imaging.Invocations.Should().BeEmpty();
@@ -836,6 +860,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 clock.Utc = Anchor;
                 var item = new TwilightSkyFlatSession(controller);
                 item.RefreshFilters();
+                item.Filters.Single(row => row.FilterId == uncheckedFilter.SkyFlatId).Enabled = false;
                 await item.Execute(null, CancellationToken.None);
                 VerifyPark(Times.Exactly(2));
                 History.Observations.Select(x => (x.FilterId, x.Exposure, x.Mean, x.Outcome))

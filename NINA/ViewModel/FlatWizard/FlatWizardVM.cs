@@ -84,8 +84,10 @@ namespace NINA.ViewModel.FlatWizard {
 
             StartFlatSequenceCommand = new AsyncCommand<bool>(() => CaptureWithCameraBlock([SingleFlatWizardFilterSettings], pauseTokenSource.Token),
                 _ => CameraInfo.Connected && MountReadyForFlats && cameraMediator.IsFreeToCapture(this));
-            StartMultiFlatSequenceCommand = new AsyncCommand<bool>(() => CaptureWithCameraBlock(Filters, pauseTokenSource.Token),
-                _ => CameraInfo.Connected && filterWheelInfo.Connected && MountReadyForFlats && cameraMediator.IsFreeToCapture(this));
+            StartMultiFlatSequenceCommand = new AsyncCommand<bool>(
+                () => CaptureWithCameraBlock(Filters, pauseTokenSource.Token),
+                _ => CameraInfo.Connected && filterWheelInfo.Connected && HasSelectedFilters
+                    && MountReadyForFlats && cameraMediator.IsFreeToCapture(this));
             SlewToZenithCommand = new AsyncCommand<bool>(() => panel.SlewToZenith(AltitudeSite, CancellationToken.None), (object o) => telescopeInfo.Connected);
 
             CancelFlatExposureSequenceCommand = new RelayCommand(CancelFindExposureTime);
@@ -164,6 +166,11 @@ namespace NINA.ViewModel.FlatWizard {
             ActiveFlatInstruction = null;
             watchedWheelSettings.PropertyChanged -= WheelSettingsChanged;
             watchedFilterList.CollectionChanged -= FiltersCollectionChanged;
+
+            foreach (var row in Filters) {
+                PropertyChangedEventManager.RemoveHandler(row, FilterSelectionChanged, nameof(row.IsChecked));
+            }
+
             imagingVM.Dispose();
             cameraMediator.RemoveConsumer(this);
             filterWheelMediator.RemoveConsumer(this);
@@ -250,9 +257,22 @@ namespace NINA.ViewModel.FlatWizard {
 
         public string StartFlatExposureMultiTooltip {
             get {
-                if (!CameraConnected) return Loc.Instance["LblCameraNotConnected"];
-                if (!cameraMediator.IsFreeToCapture(this)) return Loc.Instance["LblCameraBusy"];
-                if (!filterWheelInfo.Connected) return Loc.Instance["LblFilterWheelNotConnected"];
+                if (!CameraConnected) {
+                    return Loc.Instance["LblCameraNotConnected"];
+                }
+
+                if (!cameraMediator.IsFreeToCapture(this)) {
+                    return Loc.Instance["LblCameraBusy"];
+                }
+
+                if (!filterWheelInfo.Connected) {
+                    return Loc.Instance["LblFilterWheelNotConnected"];
+                }
+
+                if (!HasSelectedFilters) {
+                    return Loc.Instance["LblFlatWizardSelectFilter"];
+                }
+
                 return Loc.Instance[MountReadyForFlats ? "LblStartSequence" : "LblSkyFlatMountRequired"];
             }
         }
@@ -480,6 +500,16 @@ namespace NINA.ViewModel.FlatWizard {
 
         private FilterInfo CurrentWheelFilter => filterWheelInfo.Connected ? filterWheelInfo.SelectedFilter : null;
 
+        public bool HasSelectedFilters => Filters.Any(row => row.IsChecked);
+
+        private void FilterSelectionChanged(object sender, PropertyChangedEventArgs e) => NotifyFilterSelectionChanged();
+
+        private void NotifyFilterSelectionChanged() {
+            RaisePropertyChanged(nameof(HasSelectedFilters));
+            RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
         private List<SkyFlatFilter> GetSkyRows(IEnumerable<FlatWizardFilterSettingsWrapper> rows) =>
             SkyFlatWorkflow.CreateRows(rows.Where(row => row.IsChecked || row == SingleFlatWizardFilterSettings),
                 CurrentWheelFilter, profileService.ActiveProfile.FilterWheelSettings, FlatCount);
@@ -498,8 +528,15 @@ namespace NINA.ViewModel.FlatWizard {
                 var wheelSettings = profileService.ActiveProfile.FilterWheelSettings;
                 var eligibleFilters = filterSettingsWrappers.Where(row =>
                     !CalibrationFilter.IsOpaque(wheelSettings, row.Filter ?? CurrentWheelFilter)).ToList();
+
                 if (eligibleFilters.Count == 0) {
                     Notification.ShowWarning(Loc.Instance["LblNoEligibleFlatFilter"]);
+                    return false;
+                }
+
+                var skyRows = FlatWizardMode == FlatWizardMode.SKYFLAT ? GetSkyRows(eligibleFilters) : null;
+                if (skyRows?.Count == 0) {
+                    Notification.ShowWarning(Loc.Instance["LblFlatWizardSelectFilter"]);
                     return false;
                 }
 
@@ -513,9 +550,9 @@ namespace NINA.ViewModel.FlatWizard {
                 var token = flatSequenceCts.Token;
                 Task WaitForResume(CancellationToken ct) => WaitWhilePaused(pt, ct);
 
-                if (FlatWizardMode == FlatWizardMode.SKYFLAT) {
+                if (skyRows != null) {
                     ActiveFlatInstruction = null;
-                    await Sky.Run(GetSkyRows(eligibleFilters), TargetName, progress, WaitForResume, token);
+                    await Sky.Run(skyRows, TargetName, progress, WaitForResume, token);
                 } else {
                     await panel.Run(eligibleFilters, GetPanelOptions, item => ActiveFlatInstruction = item,
                         progress, WaitForResume, token);
@@ -552,6 +589,7 @@ namespace NINA.ViewModel.FlatWizard {
                 var row = previous.FirstOrDefault(r => r.Filter == filter && r.Settings == filter.FlatWizardFilterSettings);
                 if (row == null) {
                     row = new FlatWizardFilterSettingsWrapper(filter, filter.FlatWizardFilterSettings, GetBitDepth(), CameraInfo, flatDeviceInfo);
+                    PropertyChangedEventManager.AddHandler(row, FilterSelectionChanged, nameof(row.IsChecked));
                 } else {
                     previous.Remove(row);
                 }
@@ -560,6 +598,7 @@ namespace NINA.ViewModel.FlatWizard {
             }
 
             foreach (var removed in previous) {
+                PropertyChangedEventManager.RemoveHandler(removed, FilterSelectionChanged, nameof(removed.IsChecked));
                 removed.DetachSettings();
             }
 
@@ -567,6 +606,7 @@ namespace NINA.ViewModel.FlatWizard {
 
             RaisePropertyChanged(nameof(Filters));
             RaisePropertyChanged(nameof(FilterInfos));
+            NotifyFilterSelectionChanged();
         }
 
         private void UpdateProfileValues(object sender, System.ComponentModel.PropertyChangedEventArgs e) {

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Moq;
 using NINA.Core.Enum;
+using NINA.Core.Model.Equipment;
 using NINA.Core.Utility;
 using NINA.Equipment.Equipment.MyCamera;
 using NINA.Equipment.Equipment.MyFilterWheel;
@@ -26,10 +27,12 @@ namespace NINA.Test.FlatDevice {
         [Test]
         public void ParkedMountCanStartSkyFlatsWhenUnparkingIsEnabled() {
             using var profile = new NINA.Profile.Profile();
+            profile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo("Red", 0, 0));
             var profiles = Mock.Of<IProfileService>(p => p.ActiveProfile == profile);
             var camera = Mock.Of<ICameraMediator>(c => c.IsFreeToCapture(It.IsAny<ICameraConsumer>()) == true);
             using var wizard = FlatWizardTestFactory.Create(profiles, camera: camera);
             wizard.FlatWizardMode = FlatWizardMode.SKYFLAT;
+            wizard.Filters.Single().IsChecked = true;
             wizard.UpdateDeviceInfo(new CameraInfo { Connected = true });
             wizard.UpdateDeviceInfo(new TelescopeInfo { Connected = true, AtPark = true });
             wizard.UpdateDeviceInfo(new FilterWheelInfo { Connected = true });

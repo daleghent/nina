@@ -8523,6 +8523,9 @@ This is useful when a built-in trigger has the timing you need, but you want cus
   <data name="LblNoEligibleFlatFilter" xml:space="preserve">
     <value>No eligible filter was selected for flats. Opaque filters are excluded.</value>
   </data>
+  <data name="LblFlatWizardSelectFilter" xml:space="preserve">
+    <value>Turn on at least one filter to start.</value>
+  </data>
   <data name="LblFlatFilterPositionUnknown" xml:space="preserve">
     <value>Cannot take a flat until the wheel reports a settled filter position.</value>
   </data>

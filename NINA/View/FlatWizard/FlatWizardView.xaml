@@ -385,6 +385,11 @@
                                         VerticalAlignment="Center"
                                         IsChecked="{Binding PauseBetweenFilters, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </Grid>
+                                <TextBlock
+                                    Margin="0,5,0,0"
+                                    Text="{ns:Loc LblFlatWizardSelectFilter}"
+                                    TextWrapping="Wrap"
+                                    Visibility="{Binding HasSelectedFilters, Converter={StaticResource InverseBooleanToVisibilityCollapsedConverter}}" />
                                 <Grid Height="35" Margin="0,5,0,0">
                                     <ninactrl:AsyncProcessButton
                                         ButtonForegroundBrush="{StaticResource ButtonForegroundBrush}"

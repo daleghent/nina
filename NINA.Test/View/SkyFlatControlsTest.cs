@@ -2,6 +2,11 @@ using FluentAssertions;
 using Moq;
 using NINA.Core.Enum;
 using NINA.Core.Locale;
+using NINA.Core.Model.Equipment;
+using NINA.Equipment.Equipment.MyCamera;
+using NINA.Equipment.Equipment.MyFilterWheel;
+using NINA.Equipment.Equipment.MyTelescope;
+using NINA.Equipment.Interfaces.Mediator;
 using NINA.Profile.Interfaces;
 using NINA.Profile;
 using NINA.Sequencer.SequenceItem.FlatDevice;
@@ -140,6 +145,60 @@ namespace NINA.Test.View {
         }
 
         [Test]
+        public void MultiModeStartFollowsTheCheckedFilters() {
+            using var scope = new CoreEditorTestScope(initializeEditor: false);
+            LoadControlResources();
+            using var profile = new NINA.Profile.Profile();
+            var filters = profile.FilterWheelSettings.FilterWheelFilters;
+            filters.Add(new FilterInfo("Red", 0, 0) { FilterType = FilterType.Broadband });
+            filters.Add(new FilterInfo("Ha", 0, 1) { FilterType = FilterType.Narrowband });
+            filters.Add(new FilterInfo("Dark", 0, 2) { FilterType = FilterType.Opaque });
+            var profiles = Mock.Of<IProfileService>(p => p.ActiveProfile == profile);
+            var camera = Mock.Of<ICameraMediator>(c => c.IsFreeToCapture(It.IsAny<ICameraConsumer>()) == true);
+            using var wizard = FlatWizardTestFactory.Create(profiles, camera: camera);
+            wizard.FlatWizardMode = FlatWizardMode.SKYFLAT;
+            wizard.UpdateDeviceInfo(new CameraInfo { Connected = true });
+            wizard.UpdateDeviceInfo(new TelescopeInfo { Connected = true });
+            wizard.UpdateDeviceInfo(new FilterWheelInfo { Connected = true });
+
+            var view = new FlatWizardView { DataContext = wizard };
+            scope.Host.Content = view;
+            scope.Window.Show();
+            ((TabControl)view.FindName("SettingsHost")).SelectedIndex = 1;
+            CoreEditorTestScope.Drain();
+
+            var list = CoreEditorTestScope.Descendants<ListView>(view).Single();
+            var switches = CoreEditorTestScope.Descendants<CheckBox>(list).ToList();
+            switches.Should().HaveCount(2);
+            var start = CoreEditorTestScope.Descendants<Button>(view)
+                .Single(b => b.Command == wizard.StartMultiFlatSequenceCommand);
+            var prompt = CoreEditorTestScope.Descendants<TextBlock>(view)
+                .Single(t => t.Text == Loc.Instance["LblFlatWizardSelectFilter"]);
+            prompt.Visibility.Should().Be(Visibility.Visible);
+            start.IsEnabled.Should().BeFalse();
+            wizard.StartFlatSequenceCommand.CanExecute(null).Should().BeTrue();
+
+            switches[1].IsChecked = true;
+            CoreEditorTestScope.Drain();
+            wizard.Filters[1].IsChecked.Should().BeTrue();
+            prompt.Visibility.Should().Be(Visibility.Collapsed);
+            start.IsEnabled.Should().BeTrue();
+
+            switches[1].IsChecked = false;
+            CoreEditorTestScope.Drain();
+            prompt.Visibility.Should().Be(Visibility.Visible);
+            start.IsEnabled.Should().BeFalse();
+
+            switches[0].IsChecked = true;
+            CoreEditorTestScope.Drain();
+            start.IsEnabled.Should().BeTrue();
+            filters[0].FilterType = FilterType.Opaque;
+            CoreEditorTestScope.Drain();
+            prompt.Visibility.Should().Be(Visibility.Visible);
+            start.IsEnabled.Should().BeFalse();
+        }
+
+        [Test]
         public void EquipmentShowsHistoryForTheActiveProfileWhileDisconnected() {
             using var scope = new CoreEditorTestScope(initializeEditor: false);
             LoadControlResources();
@@ -185,7 +244,7 @@ namespace NINA.Test.View {
             foreach (string resource in new[] {
                 "StaticResources/SVGDictionary", "StaticResources/Brushes", "StaticResources/Converters",
                 "Styles/Path", "Styles/TextBlock", "Styles/TextBox", "Styles/Button", "Styles/ToggleButton",
-                "Styles/ComboBox", "Styles/TabControl", "Styles/DataGrid"
+                "Styles/ComboBox", "Styles/TabControl", "Styles/DataGrid", "Styles/CheckBox", "Styles/Expander"
             }) {
                 Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary {
                     Source = new Uri($"/NINA.WPF.Base;component/Resources/{resource}.xaml", UriKind.Relative)
