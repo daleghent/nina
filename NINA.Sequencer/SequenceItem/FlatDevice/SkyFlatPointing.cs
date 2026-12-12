@@ -1,6 +1,7 @@
 using NINA.Astrometry;
 using NINA.Core.Locale;
 using NINA.Core.Model;
+using NINA.Core.Utility;
 using NINA.Equipment.Equipment.MyGuider;
 using NINA.Equipment.Equipment.MyTelescope;
 using NINA.Equipment.Interfaces;
@@ -106,6 +107,19 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             }
         }
 
+        private async Task TryStopGuidingBeforeSlew(CancellationToken token) {
+            if (!guider.GetInfo().Connected) {
+                return;
+            }
+
+            try {
+                // A guider can return false when guiding is already stopped.
+                await guider.StopGuiding(token);
+            } catch (Exception ex) when (ex is not OperationCanceledException) {
+                Logger.Warning($"Could not stop guiding before the sky flat slew. {ex.Message}");
+            }
+        }
+
         public async Task Prepare(SkyFlatSessionOptions options, ObserverInfo site, DateTime utc, bool first, bool dither,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
             token.ThrowIfCancellationRequested();
@@ -120,10 +134,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 var target = GetTargetAboveHorizon(site, utc, options.PointingAltitude);
                 var distance = TwilightFlatWindow.Separation(mount.Azimuth, mount.Altitude, target.Azimuth.Degree, target.Altitude.Degree);
                 if (first || !double.IsFinite(distance) || distance > options.RecenterTolerance) {
-                    if (guider.GetInfo().Connected && !await guider.StopGuiding(token)) {
-                        throw new SequenceEntityFailedException(Loc.Instance["LblSkyFlatMountUnavailable"]);
-                    }
-
+                    await TryStopGuidingBeforeSlew(token);
                     CheckSafety(token);
                     CheckEnclosure();
                     mount = RequireStationaryMount();

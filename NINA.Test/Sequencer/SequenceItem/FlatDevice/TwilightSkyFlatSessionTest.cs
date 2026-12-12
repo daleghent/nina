@@ -41,6 +41,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         private Mock<IImagingMediator> imaging;
         private Mock<IConfirmedImageSave> saves;
         private Mock<ITelescopeMediator> telescope;
+        private Mock<IGuiderMediator> guider;
         private Mock<IDomeMediator> dome;
         private Mock<IDomeFollower> follower;
         private Mock<IFilterWheelMediator> wheel;
@@ -91,7 +92,8 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             dome = new Mock<IDomeMediator>();
             dome.Setup(d => d.GetInfo()).Returns(enclosure);
             follower = new Mock<IDomeFollower>();
-            var guider = Mock.Of<IGuiderMediator>(g => g.GetInfo() == new GuiderInfo());
+            guider = new Mock<IGuiderMediator>();
+            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo());
             monitor = new SafetyMonitorInfo();
             var safety = Mock.Of<ISafetyMonitorMediator>(s => s.GetInfo() == monitor);
             confirmOpenShutter = new Mock<Func<CancellationToken, bool>>(MockBehavior.Strict);
@@ -102,7 +104,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             var saving = new Mock<IImageSaveMediator>();
             saves = saving.As<IConfirmedImageSave>();
             controller = new SkyFlatSessionController(profiles.Object, camera, imaging.Object, saving.Object, wheel.Object,
-                telescope.Object, dome.Object, follower.Object, guider, safety) {
+                telescope.Object, dome.Object, follower.Object, guider.Object, safety) {
                 ConfirmOpenShutter = confirmOpenShutter.Object,
                 Clock = clock,
                 Altitude = (time, _) => -5 + (options.Dawn ? 30 : -30) * Math.Sin((time - Anchor).TotalHours * Math.PI / 12)
@@ -235,6 +237,46 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             await Run([later, now]);
             captured.Select(x => x.FilterType.Name).Should().Equal("later", "now", "later");
             History.Observations.Count(x => x.Outcome == SkyFlatOutcome.Accepted).Should().Be(2);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task FailedGuideStopAllowsInitialSlewAndRecentering(bool throws) {
+            options.AutomaticPointing = true;
+            mount.Connected = true;
+            mount.CanSlewAltAz = true;
+            mount.Altitude = 10; // Keep the reported position off target to force a second slew.
+            guider.Object.GetInfo().Connected = true;
+            var stop = guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()));
+            if (throws) {
+                stop.ThrowsAsync(new IOException("Guider unavailable"));
+            } else {
+                stop.ReturnsAsync(false);
+            }
+
+            telescope.Setup(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            var row = new SkyFlatFilter { Count = 2 };
+            await Run([row]);
+
+            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Exactly(2));
+            telescope.Verify(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+            row.Saved.Should().Be(2);
+        }
+
+        [Test]
+        public async Task CancellationWhileStoppingGuidingPreventsSlew() {
+            using var cancel = new CancellationTokenSource();
+            options.AutomaticPointing = true;
+            mount.Connected = true;
+            guider.Object.GetInfo().Connected = true;
+            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()))
+                .Callback(() => cancel.Cancel())
+                .ReturnsAsync(false);
+
+            Func<Task> run = () => Run([new SkyFlatFilter()], token: cancel.Token);
+            await run.Should().ThrowAsync<OperationCanceledException>();
+            VerifyNoMotion();
         }
 
         [TestCase(true)]
