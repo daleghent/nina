@@ -84,6 +84,24 @@ namespace NINA.Test.View {
         }
 
         [Test]
+        public void ParkOptionIsIndependentOfPointingAndUnparkingInBothEditors() {
+            var options = new SkyFlatSessionOptions();
+            var editor = new SkyFlatOptionsView { DataContext = options };
+            var park = (CheckBox)editor.FindName("ParkSwitch");
+            CoreEditorTestScope.Drain();
+
+            park.IsEnabled.Should().BeTrue();
+            park.IsChecked.Should().BeFalse();
+            park.IsChecked = true;
+            options.ParkAfterSession.Should().BeTrue();
+
+            editor.ShowPointingChoice = false;
+            park.IsEnabled.Should().BeTrue();
+            options.ParkAfterSession = false;
+            park.IsChecked.Should().BeFalse();
+        }
+
+        [Test]
         public void WizardModeSwitchesEditorsAndDisplaysTheCurrentPanelMeasurements() {
             using var scope = new CoreEditorTestScope(initializeEditor: false);
             LoadControlResources();

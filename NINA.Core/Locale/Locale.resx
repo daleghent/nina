@@ -8454,6 +8454,12 @@ This is useful when a built-in trigger has the timing you need, but you want cus
   <data name="LblSkyFlatOfferToOpenShutter" xml:space="preserve">
     <value>Offer to open a closed dome shutter</value>
   </data>
+  <data name="LblSkyFlatParkAfterSession" xml:space="preserve">
+    <value>Park mount after sky flats</value>
+  </data>
+  <data name="LblSkyFlatParkAfterSessionTip" xml:space="preserve">
+    <value>Park the mount when the session finishes, even if twilight ends early or the last attempt fails. Cancelling the session leaves the mount in place.</value>
+  </data>
   <data name="LblSkyFlatParkFailed" xml:space="preserve">
     <value>Could not park the mount after sky flats.</value>
   </data>

@@ -54,6 +54,10 @@
                 <Label Content="{ns:Loc LblSkyFlatOfferToOpenShutter}" Target="{Binding ElementName=ShutterSwitch}" />
             </DockPanel>
         </StackPanel>
+        <DockPanel Margin="0,1" ToolTip="{ns:Loc LblSkyFlatParkAfterSessionTip}">
+            <CheckBox x:Name="ParkSwitch" DockPanel.Dock="Right" IsChecked="{Binding ParkAfterSession}" AutomationProperties.Name="{ns:Loc LblSkyFlatParkAfterSession}" />
+            <Label Content="{ns:Loc LblSkyFlatParkAfterSession}" Target="{Binding ElementName=ParkSwitch}" />
+        </DockPanel>
         <DockPanel Margin="0,1" ToolTip="{ns:Loc LblSkyFlatAutomaticOrderTip}">
             <CheckBox x:Name="AutomaticOrderSwitch" DockPanel.Dock="Right" IsChecked="{Binding AutomaticOrder}" AutomationProperties.Name="{ns:Loc LblSkyFlatAutomaticOrder}" />
             <Label Content="{ns:Loc LblSkyFlatAutomaticOrder}" Target="{Binding ElementName=AutomaticOrderSwitch}" />
