@@ -48,6 +48,7 @@ using NINA.Sequencer.Interfaces.Mediator;
 using NINA.Sequencer.Logic;
 using NINA.Sequencer.SequenceItem;
 using NINA.Sequencer.SequenceItem.FilterWheel;
+using NINA.Sequencer.SequenceItem.FlatDevice;
 using NINA.Sequencer.Serialization;
 using NINA.Sequencer.Trigger;
 using NINA.Sequencer.Utility.DateTimeProvider;
@@ -1226,6 +1227,10 @@ namespace NINA.Test.Sequencer.Serialization {
                 container.ComposeExportedValue<IMessageBroker>(Mock.Of<IMessageBroker>());
                 container.ComposeExportedValue<ISymbolBroker>(Mock.Of<ISymbolBroker>());
                 container.ComposeExportedValue<ITemplateLinkResolver>(Mock.Of<ITemplateLinkResolver>());
+                container.ComposeExportedValue(new SkyFlatSessionController(
+                    profileService.Object, cameraMediator.Object, container.GetExportedValue<IImagingMediator>(),
+                    container.GetExportedValue<IImageSaveMediator>(), filterWheelMediator.Object, telescopeMediator.Object,
+                    domeMediator.Object, container.GetExportedValue<IDomeFollower>(), guiderMediator.Object, safetyMonitorMediator.Object));
 
                 IList<ISequenceItem> items = container.GetExports<ISequenceItem, IDictionary<string, object>>().Select(x => x.Value).ToList();
                 IList<ISequenceCondition> conditions = container.GetExports<ISequenceCondition, IDictionary<string, object>>().Select(x => x.Value).ToList();

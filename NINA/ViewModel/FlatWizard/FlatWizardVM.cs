@@ -15,109 +15,41 @@ using NINA.Equipment.Equipment.MyFilterWheel;
 using NINA.Equipment.Equipment.MyFlatDevice;
 using NINA.Equipment.Equipment.MyTelescope;
 using NINA.Profile.Interfaces;
-using NINA.Utility;
-using NINA.Astrometry;
 using NINA.ViewModel.Interfaces;
 using Nito.AsyncEx;
-using OxyPlot.Series;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
-using System.Windows.Media.Imaging;
 using NINA.Core.Enum;
 using NINA.WPF.Base.Interfaces.Mediator;
 using NINA.Equipment.Interfaces.Mediator;
+using NINA.Equipment.Model;
 using NINA.Core.Utility;
 using NINA.Core.Interfaces;
 using NINA.Core.Model;
 using NINA.Core.Model.Equipment;
-using NINA.Equipment.Model;
-using NINA.Image.ImageAnalysis;
 using NINA.Core.Utility.Notification;
-using NINA.Image.FileFormat;
 using NINA.Core.Utility.WindowService;
-using NINA.Profile;
-using NINA.Astrometry.Interfaces;
 using NINA.Equipment.Interfaces.ViewModel;
 using NINA.Equipment.Equipment;
-using NINA.WPF.Base.Interfaces.ViewModel;
 using NINA.WPF.Base.ViewModel;
 using NINA.WPF.Base.Model;
-using NINA.WPF.Base.Utility.AutoFocus;
 using NINA.Sequencer.SequenceItem.FlatDevice;
 using NINA.Sequencer.SequenceItem;
-using NINA.ViewModel.ImageHistory;
-using NINA.WPF.Base.Mediator;
-using NINA.Sequencer.Container;
+using Expression = NINA.Sequencer.Logic.Expression;
 using CommunityToolkit.Mvvm.ComponentModel;
-using RelayCommandAttribute = CommunityToolkit.Mvvm.Input.RelayCommandAttribute;
-using NINA.Sequencer.Logic;
 
 namespace NINA.ViewModel.FlatWizard {
     internal partial class FlatWizardVM : DockableVM, IFlatWizardVM {
-        private readonly SkyFlatSessionController skyFlatSessions;
-
-        [ObservableProperty]
-        public partial SkyFlatSettings SkySettings { get; private set; }
-
-        partial void OnSkySettingsChanged(SkyFlatSettings oldValue, SkyFlatSettings newValue) {
-            if (oldValue != null) {
-                PropertyChangedEventManager.RemoveHandler(oldValue, UnparkOptionChanged, nameof(SkyFlatSettings.UnparkBeforeSlew));
-            }
-
-            if (newValue != null) {
-                PropertyChangedEventManager.AddHandler(newValue, UnparkOptionChanged, nameof(SkyFlatSettings.UnparkBeforeSlew));
-            }
-        }
-
-        private void UnparkOptionChanged(object sender, PropertyChangedEventArgs e) {
-            RaisePropertyChanged(nameof(StartFlatExposureTooltip));
-            RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
-            CommandManager.InvalidateRequerySuggested();
-        }
-
-        [ObservableProperty]
-        public partial string SkySessionNote { get; set; }
-
-        [ObservableProperty]
-        public partial string SkySessionResult { get; private set; }
-
-        [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(SkyWindowEstimate))]
-        public partial IList<SkyFlatForecast> SkyForecast { get; private set; } = [];
-
-        public string SkyWindowEstimate {
-            get {
-                if (SkyForecast.Count == 0) {
-                    return string.Empty;
-                }
-
-                var window = SkyForecast[0].Window;
-                if (window == null) {
-                    return Loc.Instance["LblSkyFlatNoWindow"];
-                }
-
-                string opening = SkyForecast.All(x => x.OpeningUtc.HasValue)
-                    ? SkyForecast.Min(x => x.OpeningUtc.Value).ToLocalTime().ToShortTimeString() : Loc.Instance["LblFlatDeviceUnknown"];
-                string closing = SkyForecast.All(x => x.ClosingUtc.HasValue)
-                    ? SkyForecast.Max(x => x.ClosingUtc.Value).ToLocalTime().ToShortTimeString() : Loc.Instance["LblFlatDeviceUnknown"];
-                return SkyFlatSessionController.Label("LblSkyFlatOverallWindow", window.StartUtc.ToLocalTime(), window.EndUtc.ToLocalTime(), opening, closing);
-            }
-        }
-
-        [ObservableProperty]
-        public partial SkyFlatForecast SelectedForecast { get; set; }
-
-        private readonly IImageSaveMediator imageSaveMediator;
+        private readonly PanelFlatWorkflow panel;
         private readonly IApplicationStatusMediator applicationStatusMediator;
         private readonly IFlatDeviceMediator flatDeviceMediator;
         private readonly IImagingVM imagingVM;
@@ -125,37 +57,36 @@ namespace NINA.ViewModel.FlatWizard {
         private readonly ICameraMediator cameraMediator;
         private readonly ITelescopeMediator telescopeMediator;
         private readonly IProgress<ApplicationStatus> progress;
-        private readonly IMyMessageBoxVM messageBox;
-        private readonly INighttimeCalculator nighttimeCalculator;
-        private readonly ISymbolBroker symbolBroker;
         private IFilterWheelSettings watchedWheelSettings;
         private ObserveAllCollection<FilterInfo> watchedFilterList;
 
-        public FlatWizardVM(IProfileService profileService,
-                            IImagingVM imagingVM,
-                            ICameraMediator cameraMediator,
-                            IFilterWheelMediator filterWheelMediator,
-                            ITelescopeMediator telescopeMediator,
-                            IFlatDeviceMediator flatDeviceMediator,
-                            IImageGeometryProvider imageGeometryProvider,
-                            IApplicationStatusMediator applicationStatusMediator,
-                            IMyMessageBoxVM messageBox,
-                            INighttimeCalculator nighttimeCalculator,
-                            IImageSaveMediator imageSaveMediator,
-                            ISymbolBroker symbolBroker,
-                            SkyFlatSessionController skyFlatSessions) : base(profileService) {
-            this.skyFlatSessions = skyFlatSessions;
+        public FlatWizardVM(
+            IProfileService profileService,
+            IImagingVM imagingVM,
+            ICameraMediator cameraMediator,
+            IFilterWheelMediator filterWheelMediator,
+            ITelescopeMediator telescopeMediator,
+            IFlatDeviceMediator flatDeviceMediator,
+            IImageGeometryProvider imageGeometryProvider,
+            IApplicationStatusMediator applicationStatusMediator,
+            PanelFlatWorkflow panel,
+            SkyFlatSessionController skyFlatSessions,
+            IImagingMediator preview) : base(profileService) {
+            this.panel = panel;
             Title = Loc.Instance["LblFlatWizard"];
             ImageGeometry = imageGeometryProvider.GetImageGeometry("FlatWizardSVG");
 
             var pauseTokenSource = new PauseTokenSource();
 
             progress = new Progress<ApplicationStatus>(p => Status = p);
-            StartFlatSequenceCommand = new AsyncCommand<bool>(() => CaptureForSingleFilter(pauseTokenSource.Token),
+            Sky = new SkyFlatWorkflow(skyFlatSessions, preview,
+                () => GetSkyRows(MultiFilterTab == 0 ? [SingleFlatWizardFilterSettings] : Filters), StartConditionsChanged);
+
+            StartFlatSequenceCommand = new AsyncCommand<bool>(() => CaptureWithCameraBlock([SingleFlatWizardFilterSettings], pauseTokenSource.Token),
                 _ => CameraInfo.Connected && MountReadyForFlats && cameraMediator.IsFreeToCapture(this));
-            StartMultiFlatSequenceCommand = new AsyncCommand<bool>(() => CaptureForSelectedFilters(pauseTokenSource.Token),
+            StartMultiFlatSequenceCommand = new AsyncCommand<bool>(() => CaptureWithCameraBlock(Filters, pauseTokenSource.Token),
                 _ => CameraInfo.Connected && filterWheelInfo.Connected && MountReadyForFlats && cameraMediator.IsFreeToCapture(this));
-            SlewToZenithCommand = new AsyncCommand<bool>(() => SlewToZenith(CancellationToken.None), (object o) => telescopeInfo.Connected);
+            SlewToZenithCommand = new AsyncCommand<bool>(() => panel.SlewToZenith(AltitudeSite, CancellationToken.None), (object o) => telescopeInfo.Connected);
 
             CancelFlatExposureSequenceCommand = new RelayCommand(CancelFindExposureTime);
             PauseFlatExposureSequenceCommand = new RelayCommand(obj => { IsPaused = true; pauseTokenSource.IsPaused = IsPaused; });
@@ -166,7 +97,7 @@ namespace NINA.ViewModel.FlatWizard {
             AltitudeSite = profileService.ActiveProfile.FlatWizardSettings.AltitudeSite;
             FlatWizardMode = profileService.ActiveProfile.FlatWizardSettings.FlatWizardMode;
 
-            SkySettings = (profileService.ActiveProfile.FlatWizardSettings as IHasSkyFlatSettings)?.SkyFlats;
+            Sky.SetProfile(profileService.ActiveProfile.FlatWizardSettings);
             profileService.ProfileChanged += ProfileChanged;
             UpdateSingleFlatWizardFilterSettings();
             WatchFilterWheelSettings();
@@ -180,22 +111,15 @@ namespace NINA.ViewModel.FlatWizard {
             this.telescopeMediator.RegisterConsumer(this);
             this.flatDeviceMediator = flatDeviceMediator;
             this.flatDeviceMediator.RegisterConsumer(this);
-            this.imageSaveMediator = imageSaveMediator;
 
             this.applicationStatusMediator = applicationStatusMediator;
             this.imagingVM = imagingVM;
-            this.messageBox = messageBox;
-            this.nighttimeCalculator = nighttimeCalculator;
-            this.symbolBroker = symbolBroker;
 
             TargetName = "FlatWizard";
         }
 
         private void ProfileChanged(object sender, EventArgs e) {
-            SkyForecast = [];
-            SkySessionNote = null;
-            SkySessionResult = null;
-            SkySettings = (profileService.ActiveProfile.FlatWizardSettings as IHasSkyFlatSettings)?.SkyFlats;
+            Sky.SetProfile(profileService.ActiveProfile.FlatWizardSettings);
             RaisePropertyChanged(nameof(FlatWizardMode));
             RaisePropertyChanged(nameof(StartFlatExposureTooltip));
             RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
@@ -236,7 +160,8 @@ namespace NINA.ViewModel.FlatWizard {
 
         public void Dispose() {
             profileService.ProfileChanged -= ProfileChanged;
-            SkySettings = null;
+            Sky.SetProfile(null);
+            ActiveFlatInstruction = null;
             watchedWheelSettings.PropertyChanged -= WheelSettingsChanged;
             watchedFilterList.CollectionChanged -= FiltersCollectionChanged;
             imagingVM.Dispose();
@@ -246,8 +171,6 @@ namespace NINA.ViewModel.FlatWizard {
             flatDeviceMediator.RemoveConsumer(this);
         }
 
- 
-
         public AltitudeSite AltitudeSite {
             get => profileService.ActiveProfile.FlatWizardSettings.AltitudeSite;
             set {
@@ -256,24 +179,6 @@ namespace NINA.ViewModel.FlatWizard {
                     RaisePropertyChanged();
                 }
             }
-        }
-
-        private async Task<bool> SlewToZenith(CancellationToken token) {
-            var latitude = Angle.ByDegree(profileService.ActiveProfile.AstrometrySettings.Latitude);
-            var longitude = Angle.ByDegree(profileService.ActiveProfile.AstrometrySettings.Longitude);
-            var elevation = profileService.ActiveProfile.AstrometrySettings.Elevation;
-            var azimuth = AltitudeSite == AltitudeSite.WEST ? Angle.ByDegree(90) : Angle.ByDegree(270);
-            var target = new TopocentricCoordinates(azimuth, Angle.ByDegree(89), latitude, longitude, elevation);
-            if (telescopeMediator.GetInfo().CanSlewAltAz) {
-                return await telescopeMediator.SlewToTopocentricCoordinates(target, token);
-            }
-
-            if (!await telescopeMediator.SlewToCoordinatesAsync(target, token)) {
-                return false;
-            }
-
-            telescopeMediator.SetTrackingEnabled(false);
-            return true;
         }
 
         private void UpdateSingleFlatWizardFilterSettings() {
@@ -299,7 +204,6 @@ namespace NINA.ViewModel.FlatWizard {
         }
 
         public IImagingVM ImagingVM => imagingVM;
-
 
         private double calculatedExposureTime;
 
@@ -334,7 +238,7 @@ namespace NINA.ViewModel.FlatWizard {
         }
 
         private bool MountReadyForFlats => FlatWizardMode != FlatWizardMode.SKYFLAT
-            || (telescopeInfo is { Connected: true, Slewing: false } && (!telescopeInfo.AtPark || SkySettings?.UnparkBeforeSlew == true));
+            || Sky.CanStart(telescopeInfo);
 
         public string StartFlatExposureTooltip {
             get {
@@ -530,238 +434,98 @@ namespace NINA.ViewModel.FlatWizard {
             try { flatSequenceCts?.Cancel(); } catch { }
         }
 
-        private async Task<bool> CaptureForSelectedFilters(PauseToken pt) {
+        private async Task<bool> CaptureWithCameraBlock(IEnumerable<FlatWizardFilterSettingsWrapper> rows, PauseToken pt) {
+            cameraMediator.RegisterCaptureBlock(this);
+
             try {
-                cameraMediator.RegisterCaptureBlock(this);
-                return await StartFlatMagic(Filters, pt);
+                return await StartFlatMagic(rows, pt);
             } finally {
                 cameraMediator.ReleaseCaptureBlock(this);
             }
-        }
-
-        private async Task<bool> CaptureForSingleFilter(PauseToken pt) {
-            try {
-                cameraMediator.RegisterCaptureBlock(this);      
-
-                return await StartFlatMagic(new List<FlatWizardFilterSettingsWrapper> { SingleFlatWizardFilterSettings }, pt);
-            } finally {
-                cameraMediator.ReleaseCaptureBlock(this);
-            }
-        }
-
-        private SequenceContainer GetInstructionForMode(FlatWizardFilterSettingsWrapper settings) {
-            IImagingMediator imagingMediator = ((ImagingVM)imagingVM).ImagingMediator;
-            IImageHistoryVM imageHistoryVM = ((ImagingVM)imagingVM).ImageHistory;
-
-            SequenceContainer sequenceItem;
-            switch (FlatWizardMode) {
-                case FlatWizardMode.DYNAMICBRIGHTNESS:
-                    sequenceItem = new AutoBrightnessFlat(profileService, cameraMediator, imagingMediator, imageSaveMediator, imageHistoryVM, filterWheelMediator, flatDeviceMediator);
-                    var autoBrightnessFlat = sequenceItem as AutoBrightnessFlat;
-                    autoBrightnessFlat.GetSwitchFilterItem().Filter = settings.Filter;
-                    autoBrightnessFlat.MaxBrightness = settings.Settings.MaxAbsoluteFlatDeviceBrightness;
-                    autoBrightnessFlat.MinBrightness = settings.Settings.MinAbsoluteFlatDeviceBrightness;
-                    autoBrightnessFlat.GetExposureItem().Binning = settings.Settings.Binning;
-                    autoBrightnessFlat.GetExposureItem().Gain = settings.Settings.Gain;
-                    autoBrightnessFlat.GetExposureItem().Offset = settings.Settings.Offset;
-                    autoBrightnessFlat.GetExposureItem().ExposureTime = settings.Settings.MaxFlatExposureTime;
-                    autoBrightnessFlat.HistogramTargetPercentage = settings.Settings.HistogramMeanTarget;
-                    autoBrightnessFlat.HistogramTolerancePercentage = settings.Settings.HistogramTolerance;
-                    autoBrightnessFlat.GetIterations().Iterations = FlatCount;
-                    break;
-                case FlatWizardMode.DYNAMICEXPOSURE:
-                default:
-                    sequenceItem = new AutoExposureFlat(profileService, cameraMediator, imagingMediator, imageSaveMediator, imageHistoryVM, filterWheelMediator, flatDeviceMediator);
-                    var autoExposureFlat = sequenceItem as AutoExposureFlat;
-                    autoExposureFlat.GetSwitchFilterItem().Filter = settings.Filter;
-                    autoExposureFlat.GetExposureItem().Binning = settings.Settings.Binning;
-                    autoExposureFlat.GetExposureItem().Gain = settings.Settings.Gain;
-                    autoExposureFlat.GetExposureItem().Offset = settings.Settings.Offset;
-                    autoExposureFlat.MaxExposure = settings.Settings.MaxFlatExposureTime;
-                    autoExposureFlat.MinExposure = settings.Settings.MinFlatExposureTime;
-                    autoExposureFlat.GetSetBrightnessItem().Brightness = settings.Settings.MaxAbsoluteFlatDeviceBrightness;
-                    autoExposureFlat.HistogramTargetPercentage = settings.Settings.HistogramMeanTarget;
-                    autoExposureFlat.HistogramTolerancePercentage = settings.Settings.HistogramTolerance;
-                    autoExposureFlat.GetIterations().Iterations = FlatCount;
-                    break;
-            }
-
-            // Wrap the item into a dso container, for the target name to apply
-            var container = new DeepSkyObjectContainer(profileService, nighttimeCalculator, null, null, null, cameraMediator, filterWheelMediator, symbolBroker);
-            container.Target = new InputTarget(Angle.ByDegree(profileService.ActiveProfile.AstrometrySettings.Latitude), Angle.ByDegree(profileService.ActiveProfile.AstrometrySettings.Longitude), profileService.ActiveProfile.AstrometrySettings.Horizon) {
-                TargetName = TargetName,                
-                InputCoordinates = new InputCoordinates() {
-                    Coordinates = telescopeInfo.Coordinates
-                }
-            };
-            container.Add(sequenceItem);
-            ActiveFlatInstruction = sequenceItem;
-
-            return sequenceItem;
         }
 
         [ObservableProperty]
-        private ISequenceItem activeFlatInstruction;
+        public partial ISequenceItem ActiveFlatInstruction { get; set; }
 
-        private List<SkyFlatFilter> SessionRows(IEnumerable<FlatWizardFilterSettingsWrapper> wrappers) {
-            return wrappers.Where(x => x.IsChecked || ReferenceEquals(x, SingleFlatWizardFilterSettings))
-                .Select(x => {
-                    var filter = x.Filter;
-                    if (filter == null && filterWheelInfo?.Connected == true) {
-                        filter = profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters
-                            .FirstOrDefault(f => f.Position == filterWheelInfo.SelectedFilter?.Position);
-                    }
+        partial void OnActiveFlatInstructionChanged(ISequenceItem oldValue, ISequenceItem newValue) {
+            if (oldValue is IPanelFlatInstruction previous) {
+                previous.PropertyChanged -= PanelMeasurementChanged;
+                previous.GetExposureItem().ExposureTimeExpression.PropertyChanged -= PanelMeasurementChanged;
+            }
 
-                    return SkyFlatFilter.Create(filter, x.Settings, FlatCount);
-                }).ToList();
+            if (newValue is IPanelFlatInstruction current) {
+                current.PropertyChanged += PanelMeasurementChanged;
+                // The generated ExposureTime setter publishes changes on its expression.
+                current.GetExposureItem().ExposureTimeExpression.PropertyChanged += PanelMeasurementChanged;
+                CalculatedExposureTime = current.GetExposureItem().ExposureTime;
+                CalculatedHistogramMean = current.DeterminedHistogramADU;
+            } else {
+                CalculatedExposureTime = 0;
+                CalculatedHistogramMean = 0;
+            }
         }
+
+        private void PanelMeasurementChanged(object sender, PropertyChangedEventArgs e) {
+            if (sender is Expression exposure && e.PropertyName == nameof(exposure.Value)) {
+                CalculatedExposureTime = exposure.Value;
+            } else if (sender is IPanelFlatInstruction item && e.PropertyName == nameof(item.DeterminedHistogramADU)) {
+                CalculatedHistogramMean = item.DeterminedHistogramADU;
+            }
+        }
+
+        public SkyFlatWorkflow Sky { get; }
 
         [ObservableProperty]
         public partial int MultiFilterTab { get; set; }
 
-        private SkyFlatSessionOptions WizardSkyOptions() {
-            var options = SkySettings.Copy();
-            options.AutomaticPointing = true;
-            return options;
-        }
+        private FilterInfo CurrentWheelFilter => filterWheelInfo.Connected ? filterWheelInfo.SelectedFilter : null;
 
-        [RelayCommand]
-        public void RefreshSkyForecast() {
-            if (skyFlatSessions == null || SkySettings == null) {
-                SkyForecast = [];
-                return;
-            }
+        private List<SkyFlatFilter> GetSkyRows(IEnumerable<FlatWizardFilterSettingsWrapper> rows) =>
+            SkyFlatWorkflow.CreateRows(rows.Where(row => row.IsChecked || row == SingleFlatWizardFilterSettings),
+                CurrentWheelFilter, profileService.ActiveProfile.FilterWheelSettings, FlatCount);
 
-            try {
-                var rows = SessionRows(MultiFilterTab == 0 ? [SingleFlatWizardFilterSettings] : Filters);
+        private PanelFlatOptions GetPanelOptions() =>
+            new(FlatWizardMode, FlatCount, DarkFlatCount, PauseBetweenFilters, TargetName, telescopeInfo.Coordinates);
 
-                SkyForecast = skyFlatSessions.Forecast(WizardSkyOptions(), rows).ToList();
-            } catch (Exception e) {
-                Logger.Error(e);
-                Notification.ShowError(e.Message);
-            }
-        }
-
-        [RelayCommand]
-        private void ForgetSkyTraining() {
-            if (SelectedForecast != null) {
-                SkySettings.Forget(SelectedForecast.FilterId);
-                RefreshSkyForecast();
-            }
+        private void StartConditionsChanged() {
+            RaisePropertyChanged(nameof(StartFlatExposureTooltip));
+            RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
+            CommandManager.InvalidateRequerySuggested();
         }
 
         public async Task<bool> StartFlatMagic(IEnumerable<FlatWizardFilterSettingsWrapper> filterSettingsWrappers, PauseToken pt) {
             try {
                 var wheelSettings = profileService.ActiveProfile.FilterWheelSettings;
                 var eligibleFilters = filterSettingsWrappers.Where(row =>
-                    !CalibrationFilter.IsOpaque(wheelSettings, row.Filter ?? (filterWheelInfo.Connected ? filterWheelInfo.SelectedFilter : null))).ToList();
+                    !CalibrationFilter.IsOpaque(wheelSettings, row.Filter ?? CurrentWheelFilter)).ToList();
                 if (eligibleFilters.Count == 0) {
                     Notification.ShowWarning(Loc.Instance["LblNoEligibleFlatFilter"]);
                     return false;
                 }
 
-                if (!HasWritePermission(profileService.ActiveProfile.ImageFileSettings.FilePath)) return false;
+                if (!HasWritePermission(profileService.ActiveProfile.ImageFileSettings.FilePath)) {
+                    return false;
+                }
+
                 flatSequenceCts?.Dispose();
                 flatSequenceCts = new CancellationTokenSource();
 
+                var token = flatSequenceCts.Token;
+                Task WaitForResume(CancellationToken ct) => WaitWhilePaused(pt, ct);
+
                 if (FlatWizardMode == FlatWizardMode.SKYFLAT) {
                     ActiveFlatInstruction = null;
-                    SkySessionResult = null;
-                    var rows = SessionRows(eligibleFilters);
-                    var targetName = TargetName;
-                    SkySessionResult = await skyFlatSessions.Run(WizardSkyOptions(), rows, new SkyFlatRun(), targetName, SkySessionNote,
-                        data => data.Target.Name = targetName, progress, flatSequenceCts.Token, ct => WaitWhilePaused(pt, ct),
-                        (imagingVM as ImagingVM)?.ImagingMediator);
-                    if (rows.Any(x => x.Saved < x.Count)) {
-                        Notification.ShowWarning(SkySessionResult);
-                    }
-
-                    RefreshSkyForecast();
-                    return true;
-                }
-
-                var filterCount = 0;
-                var timesForDarks = new Dictionary<FlatWizardFilterSettingsWrapper, (double time, double brightness)>();
-                foreach (var filterSettings in eligibleFilters) {
-                    if (!filterSettings.IsChecked) {
-                        continue;
-                    }
-                    var totalCount = eligibleFilters.Count(x => x.IsChecked);
-                    filterCount++;
-                    if (PauseBetweenFilters) {
-                        var dialogResult = messageBox.Show(
-                            string.Format(Loc.Instance["LblPrepFlatFilterMsgBox"], filterSettings.Filter?.Name ?? string.Empty),
-                            Loc.Instance["LblFlatWizard"], MessageBoxButton.OKCancel, MessageBoxResult.OK);
-                        if (dialogResult == MessageBoxResult.Cancel)
-                            throw new OperationCanceledException();
-                    }
-
-                    progress.Report(new ApplicationStatus {
-                        Status = $"{Loc.Instance["LblFilter"]}: {filterSettings.Filter?.Name ?? string.Empty}",
-                        Progress = filterCount,
-                        MaxProgress = totalCount,
-                        ProgressType = ApplicationStatus.StatusProgressType.ValueOfMaxValue,
-                        Source = Title
-                    });
-
-                    SequenceContainer flatInstruction = GetInstructionForMode(filterSettings);
-
-
-                    // Keep the panel closed when there are more filters to take flats with or if the user specified to take darks and the setting to open for darks is off
-                    bool shouldKeepPanelClosed = (filterCount < totalCount) || !profileService.ActiveProfile.FlatWizardSettings.OpenWhenDone;
-                    if ((filterCount == totalCount) && profileService.ActiveProfile.FlatWizardSettings.OpenForDarkFlats && DarkFlatCount > 0) {
-                        shouldKeepPanelClosed = false;
-                    }
-
-                    if (flatInstruction is AutoExposureFlat aef) {
-                        aef.KeepPanelClosed = shouldKeepPanelClosed;
-                    }
-                    if (flatInstruction is AutoBrightnessFlat abf) {
-                        abf.KeepPanelClosed = shouldKeepPanelClosed;
-                    }
-
-                    var instructionProgress = new Progress<ApplicationStatus>(x => this.applicationStatusMediator.StatusUpdate(x));
-
-                    try {
-                        if (!flatInstruction.Validate()) {
-                            throw new SequenceEntityFailedValidationException(string.Join(",", flatInstruction.Issues));
-                        }
-
-                        await flatInstruction.Execute(instructionProgress, flatSequenceCts.Token);
-
-                        if (flatInstruction is AutoExposureFlat aef1) {
-                            timesForDarks.Add(filterSettings, (aef1.GetExposureItem().ExposureTime, aef1.GetSetBrightnessItem().Brightness));
-                        }
-                        if (flatInstruction is AutoBrightnessFlat abf1) {
-                            timesForDarks.Add(filterSettings, (abf1.GetExposureItem().ExposureTime, abf1.GetSetBrightnessItem().Brightness));
-                        }
-                    } catch(OperationCanceledException) {
-                        throw;                    
-                    } catch(Exception ex) {
-                        Logger.Error(ex);
-                        if(string.IsNullOrEmpty(filterSettings.Filter?.Name)) {
-                            Notification.ShowError(string.Format(Loc.Instance["LblFlatWizardFailed"], ex.Message));
-                        } else {
-                            Notification.ShowError(string.Format(Loc.Instance["LblFlatWizardFailedForFilter"], filterSettings.Filter?.Name, ex.Message));
-                        }
-                    }
-
-                    await WaitWhilePaused(pt);
-                }
-
-                await TakeDarkFlats(timesForDarks, pt);
-
-                if (profileService.ActiveProfile.FlatWizardSettings.OpenWhenDone) {
-                    await flatDeviceMediator.OpenCover(progress, flatSequenceCts.Token);
+                    await Sky.Run(GetSkyRows(eligibleFilters), TargetName, progress, WaitForResume, token);
                 } else {
-                    await flatDeviceMediator.CloseCover(progress, flatSequenceCts.Token);
+                    await panel.Run(eligibleFilters, GetPanelOptions, item => ActiveFlatInstruction = item,
+                        progress, WaitForResume, token);
                 }
-            } catch (OperationCanceledException) { 
+            } catch (OperationCanceledException) {
             } catch (Exception ex) {
                 Logger.Error(ex);
                 Notification.ShowError(ex.Message);
                 return false;
-            } finally {                
+            } finally {
                 imagingVM.DestroyImage();
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
@@ -770,73 +534,6 @@ namespace NINA.ViewModel.FlatWizard {
             }
 
             return true;
-        }
-
-        private async Task TakeDarkFlats(Dictionary<FlatWizardFilterSettingsWrapper, (double time, double brightness)> exposureTimes, PauseToken pt) {
-            if ((exposureTimes.Count > 0) && DarkFlatCount > 0) {
-                progress.Report(new ApplicationStatus { Status = Loc.Instance["LblPreparingDarkFlatSequence"], Source = Title });
-                if (flatDeviceInfo?.Connected == true) { await flatDeviceMediator.ToggleLight(false, null, flatSequenceCts.Token); }
-                if ((flatDeviceInfo?.Connected & flatDeviceInfo?.SupportsOpenClose) == true && profileService.ActiveProfile.FlatWizardSettings.OpenForDarkFlats) { await flatDeviceMediator.OpenCover(null, flatSequenceCts.Token); }
-                if (profileService.ActiveProfile.FilterWheelSettings.UseOpaqueFilterForDarkAndBias ||
-                    messageBox.Show(Loc.Instance["LblCoverScopeMsgBox"], Loc.Instance["LblCoverScopeMsgBoxTitle"],
-                        MessageBoxButton.OKCancel, MessageBoxResult.OK) == MessageBoxResult.OK) {
-                    await using var series = OpaqueFilterSeries.Begin();
-                    var filterCount = 0;
-                    foreach (var keyValuePair in exposureTimes) {
-                        filterCount++;
-                        var filterName = keyValuePair.Key.Filter?.Name ?? string.Empty;
-                        progress.Report(new ApplicationStatus {
-                            Status2 = $"{Loc.Instance["LblFilter"]} {filterName}",
-                            Progress2 = filterCount,
-                            MaxProgress2 = exposureTimes.Count,
-                            ProgressType2 = ApplicationStatus.StatusProgressType.ValueOfMaxValue,
-                            Status3 = Loc.Instance["LblExposures"],
-                            Progress3 = 0,
-                            MaxProgress3 = 0,
-                            ProgressType3 = ApplicationStatus.StatusProgressType.ValueOfMaxValue,
-                            Source = Title
-                        });
-
-                        var darkFlatsSequence = new CaptureSequence(keyValuePair.Value.time,
-                                                                    CaptureSequence.ImageTypes.DARK,
-                                                                    keyValuePair.Key.Filter,
-                                                                    keyValuePair.Key.Settings.Binning,
-                                                                    DarkFlatCount) { Gain = keyValuePair.Key.Settings.Gain, Offset = keyValuePair.Key.Settings.Offset };
-                        await CaptureImages(darkFlatsSequence, pt);
-                    }
-                }
-            }
-        }
-
-        private async Task CaptureImages(CaptureSequence sequence, PauseToken pt) {            
-            while (sequence.ProgressExposureCount < sequence.TotalExposureCount) {
-                progress.Report(new ApplicationStatus {
-                    Status3 = Loc.Instance["LblExposures"],
-                    Progress3 = sequence.ProgressExposureCount + 1,
-                    MaxProgress3 = sequence.TotalExposureCount,
-                    ProgressType3 = ApplicationStatus.StatusProgressType.ValueOfMaxValue,
-                    Source = Title
-                });
-
-                var captureImageTask = imagingVM.CaptureImage(sequence, flatSequenceCts.Token, progress);
-
-                await captureImageTask;
-
-                var imageData = await (await captureImageTask).ToImageData(progress, flatSequenceCts.Token);
-                imageData.MetaData.Target.Name = TargetName;
-
-                var prepTask = imagingVM.PrepareImage(imageData, new PrepareImageParameters(true, false), flatSequenceCts.Token);
-
-                await imageSaveMediator.Enqueue(imageData, prepTask, progress, flatSequenceCts.Token);
-
-                sequence.ProgressExposureCount++;
-
-                await WaitWhilePaused(pt);
-
-                flatSequenceCts.Token.ThrowIfCancellationRequested();
-            }
-
-            progress.Report(new ApplicationStatus { Status = Loc.Instance["LblSavingImage"] });            
         }
 
         public IWindowService WindowService { get; set; } = new WindowService();
@@ -907,11 +604,14 @@ namespace NINA.ViewModel.FlatWizard {
             }
         }
 
-        private async Task WaitWhilePaused(PauseToken pt, CancellationToken? token = null) {
-            if (!pt.IsPaused) return;
+        private async Task WaitWhilePaused(PauseToken pt, CancellationToken token) {
+            if (!pt.IsPaused) {
+                return;
+            }
+
             IsPaused = true;
             progress.Report(new ApplicationStatus { Status = Loc.Instance["LblPaused"], Source = Title });
-            await pt.WaitWhilePausedAsync(token ?? flatSequenceCts.Token);
+            await pt.WaitWhilePausedAsync(token);
             IsPaused = false;
         }
 
@@ -953,27 +653,11 @@ namespace NINA.ViewModel.FlatWizard {
         public void UpdateDeviceInfo(FlatDeviceInfo deviceInfo) {
             FlatDeviceInfo = deviceInfo;
             if (FlatDeviceInfo.Connected) {
-                AdjustSettingForBrightness(SingleFlatWizardFilterSettings);
+                PanelFlatWorkflow.AdjustBrightnessLimits(SingleFlatWizardFilterSettings.Settings, deviceInfo);
 
                 foreach (var setting in Filters) {
-                    AdjustSettingForBrightness(setting);
+                    PanelFlatWorkflow.AdjustBrightnessLimits(setting.Settings, deviceInfo);
                 }
-            }
-        }
-
-        private void AdjustSettingForBrightness(FlatWizardFilterSettingsWrapper setting) {
-            if (setting.Settings.MinAbsoluteFlatDeviceBrightness < FlatDeviceInfo.MinBrightness) {
-                setting.Settings.MinAbsoluteFlatDeviceBrightness = FlatDeviceInfo.MinBrightness;
-            }
-            if (setting.Settings.MaxAbsoluteFlatDeviceBrightness < FlatDeviceInfo.MinBrightness) {
-                setting.Settings.MaxAbsoluteFlatDeviceBrightness = FlatDeviceInfo.MinBrightness;
-            }
-
-            if (setting.Settings.MinAbsoluteFlatDeviceBrightness > FlatDeviceInfo.MaxBrightness) {
-                setting.Settings.MinAbsoluteFlatDeviceBrightness = FlatDeviceInfo.MaxBrightness;
-            }
-            if (setting.Settings.MaxAbsoluteFlatDeviceBrightness > FlatDeviceInfo.MaxBrightness) {
-                setting.Settings.MaxAbsoluteFlatDeviceBrightness = FlatDeviceInfo.MaxBrightness;
             }
         }
 

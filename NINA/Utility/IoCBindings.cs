@@ -309,30 +309,22 @@ namespace NINA.Utility {
                     services.AddSingleton<IImageSaveMediator, ImageSaveMediator>();
                 }
 
-                services.AddSingleton<IFlatWizardVM>(f => new FlatWizardVM(f.GetService<IProfileService>(),
-                    new ImagingVM(f.GetService<IProfileService>(),
-                                  new ImagingMediator(),
-                                  f.GetService<ICameraMediator>(),
-                                  f.GetService<ITelescopeMediator>(),
-                                  f.GetService<IFilterWheelMediator>(),
-                                  f.GetService<IFocuserMediator>(),
-                                  f.GetService<IRotatorMediator>(),
-                                  f.GetService<IGuiderMediator>(),
-                                  f.GetService<IWeatherDataMediator>(),
-                                  f.GetService<IApplicationStatusMediator>(),
-                                  new ImageControlVM(f.GetService<IProfileService>(),
-                                                     f.GetService<ICameraMediator>(),
-                                                     f.GetService<ITelescopeMediator>(),
-                                                     f.GetService<IImagingMediator>(),
-                                                     f.GetService<IApplicationStatusMediator>()),
-                                  new ImageStatisticsVM(f.GetService<IProfileService>()),
-                                  f.GetService<IImageHistoryVM>()),
-                    f.GetService<ICameraMediator>(), f.GetService<IFilterWheelMediator>(), f.GetService<ITelescopeMediator>(),
-                    f.GetService<IFlatDeviceMediator>(), f.GetService<IImageGeometryProvider>(), f.GetService<IApplicationStatusMediator>(), f.GetService<IMyMessageBoxVM>(),
-                    f.GetService<INighttimeCalculator>(),
-                    f.GetService<IImageSaveMediator>(),
-                    f.GetService<ISymbolBroker>(),
-                    f.GetRequiredService<SkyFlatSessionController>()));
+                services.AddSingleton<IFlatWizardVM>(f => {
+                    var preview = new ImagingMediator();
+                    var profileService = f.GetRequiredService<IProfileService>();
+                    var camera = f.GetRequiredService<ICameraMediator>();
+                    var telescope = f.GetRequiredService<ITelescopeMediator>();
+                    var status = f.GetRequiredService<IApplicationStatusMediator>();
+                    var imageControl = new ImageControlVM(profileService, camera, telescope, f.GetRequiredService<IImagingMediator>(), status);
+                    var imaging = new ImagingVM(
+                        profileService, preview, camera, telescope, f.GetRequiredService<IFilterWheelMediator>(),
+                        f.GetRequiredService<IFocuserMediator>(), f.GetRequiredService<IRotatorMediator>(),
+                        f.GetRequiredService<IGuiderMediator>(), f.GetRequiredService<IWeatherDataMediator>(), status,
+                        imageControl, new ImageStatisticsVM(profileService), f.GetRequiredService<IImageHistoryVM>());
+
+                    var panel = ActivatorUtilities.CreateInstance<PanelFlatWorkflow>(f, preview);
+                    return ActivatorUtilities.CreateInstance<FlatWizardVM>(f, imaging, panel, preview);
+                });
 
                 services.AddSingleton<IImageSaveController, ImageSaveController>();
                 services.AddSingleton<ISequenceNavigationVM, SequenceNavigationVM>();

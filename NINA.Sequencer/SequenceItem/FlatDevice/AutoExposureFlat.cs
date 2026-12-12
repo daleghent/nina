@@ -15,7 +15,6 @@ using NINA.Sequencer.Logic;
 using NINA.Sequencer.SequenceItem.FilterWheel;
 using NINA.Sequencer.SequenceItem.Imaging;
 using NINA.Sequencer.Utility;
-using NINA.Sequencer.Validations;
 using NINA.WPF.Base.Interfaces.Mediator;
 using NINA.WPF.Base.Interfaces.ViewModel;
 using System;
@@ -38,7 +37,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
     [JsonObject(MemberSerialization.OptIn)]
     [UsesExpressions]
 
-    public partial class AutoExposureFlat : SequentialContainer, IImmutableContainer, IValidatable {
+    public partial class AutoExposureFlat : SequentialContainer, IImmutableContainer, IPanelFlatInstruction {
         private IProfileService profileService;
         private IImagingMediator imagingMediator;
         private IImageSaveMediator imageSaveMediator;

@@ -68,8 +68,6 @@ namespace NINA.ViewModel {
 
         private IImagingMediator imagingMediator;
 
-        internal IImagingMediator ImagingMediator => imagingMediator;
-
         private IProgress<ApplicationStatus> progress;
 
         private RotatorInfo rotatorInfo;
@@ -85,8 +83,6 @@ namespace NINA.ViewModel {
         private IWeatherDataMediator weatherDataMediator;
 
         private IImageHistoryVM imageHistoryVM;
-
-        internal IImageHistoryVM ImageHistory => imageHistoryVM;
 
         public event EventHandler<ImagePreparedEventArgs> ImagePrepared {
             add { this._imageControl.ImagePrepared += value; }

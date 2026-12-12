@@ -12,6 +12,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:enum="clr-namespace:NINA.Core.Enum;assembly=NINA.Core"
+    xmlns:local="clr-namespace:NINA.View"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ninactrl="clr-namespace:NINA.CustomControlLibrary;assembly=NINA.CustomControlLibrary"
     xmlns:ns="clr-namespace:NINA.Core.Locale;assembly=NINA.Core"
@@ -38,11 +39,9 @@
     <StackPanel Orientation="Vertical">
 
         <StackPanel.Resources>
-            <DataTemplate x:Key="DynamicExposure">
-                <!--  Start Dynamic Exposure Mode  -->
-                <StackPanel Orientation="Vertical">
-
-                    <Border
+            <DataTemplate x:Key="CameraSettings">
+                <StackPanel>
+                    <Border x:Name="Binning"
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,0,0,1">
@@ -66,7 +65,7 @@
                     </Border>
 
                     <!--  Gain  -->
-                    <Border
+                    <Border x:Name="Gain"
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,0,0,1"
@@ -111,40 +110,12 @@
                                         </Binding>
                                     </ninactrl:HintTextBox.Text>
                                 </ninactrl:HintTextBox>
-                                <!--<ComboBox
-                                    DisplayMemberPath="Text"
-                                    IsSynchronizedWithCurrentItem="True"
-                                    SelectedValuePath="Text"
-                                    Visibility="{Binding Source={StaticResource CameraInfo}, Path=Data.Gains, Converter={StaticResource CollectionContainsItemsToVisibilityConverter}}">
-                                    <ComboBox.ItemsSource>
-                                        <CompositeCollection>
-                                            <TextBlock Text="{Binding Source={StaticResource CameraInfo}, Path=Data.DefaultGain, UpdateSourceTrigger=PropertyChanged, StringFormat=({0})}" />
-                                            <CollectionContainer Collection="{Binding Source={StaticResource CameraInfo}, Path=Data.Gains, Converter={StaticResource IntListToTextBlockListConverter}}" />
-                                        </CompositeCollection>
-                                    </ComboBox.ItemsSource>
-                                    <ComboBox.SelectedValue>
-                                        <MultiBinding
-                                            Converter="{StaticResource MinusOneToBaseValueConverter}"
-                                            Mode="TwoWay"
-                                            UpdateSourceTrigger="PropertyChanged">
-                                            <Binding
-                                                Mode="TwoWay"
-                                                Path="Settings.Gain"
-                                                UpdateSourceTrigger="PropertyChanged" />
-                                            <Binding
-                                                Mode="OneWay"
-                                                Path="Data.DefaultGain"
-                                                Source="{StaticResource CameraInfo}"
-                                                UpdateSourceTrigger="PropertyChanged" />
-                                        </MultiBinding>
-                                    </ComboBox.SelectedValue>
-                                </ComboBox>-->
                             </Grid>
                         </Grid>
                     </Border>
 
                     <!--  Offset  -->
-                    <Border
+                    <Border x:Name="Offset"
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,0,0,1"
@@ -190,6 +161,17 @@
                             </ninactrl:HintTextBox>
                         </Grid>
                     </Border>
+                </StackPanel>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:FlatWizardView}}, Path=DataContext.FlatWizardMode}" Value="{x:Static enum:FlatWizardMode.SKYFLAT}">
+                        <Setter TargetName="Binning" Property="ToolTip" Value="{ns:Loc LblSkyFlatBinTip}" />
+                        <Setter TargetName="Gain" Property="ToolTip" Value="{ns:Loc LblSkyFlatGainTip}" />
+                        <Setter TargetName="Offset" Property="ToolTip" Value="{ns:Loc LblSkyFlatOffsetTip}" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+            <DataTemplate x:Key="DynamicExposure">
+                <StackPanel>
                     <Border
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
@@ -244,7 +226,7 @@
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,0,0,1"
-                        Visibility="{Binding ElementName=SettingsHost, Path=DataContext.FlatDeviceInfo.Connected, FallbackValue=Collapsed, Converter={StaticResource BooleanToVisibilityCollapsedConverter}, UpdateSourceTrigger=PropertyChanged}">
+                        Visibility="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:FlatWizardView}}, Path=DataContext.FlatDeviceInfo.Connected, FallbackValue=Collapsed, Converter={StaticResource BooleanToVisibilityCollapsedConverter}, UpdateSourceTrigger=PropertyChanged}">
                         <Grid VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition />
@@ -259,166 +241,16 @@
                             <ninactrl:IntStepperControl
                                 Grid.Column="1"
                                 Margin="0,2.5,0,0"
-                                MaxValue="{Binding ElementName=SettingsHost, FallbackValue=32767, Path=DataContext.FlatDeviceInfo.MaxBrightness}"
-                                MinValue="{Binding ElementName=SettingsHost, FallbackValue=0, Path=DataContext.FlatDeviceInfo.MinBrightness}"
+                                MaxValue="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:FlatWizardView}}, FallbackValue=32767, Path=DataContext.FlatDeviceInfo.MaxBrightness}"
+                                MinValue="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:FlatWizardView}}, FallbackValue=0, Path=DataContext.FlatDeviceInfo.MinBrightness}"
                                 StepSize="1"
                                 Value="{Binding Settings.MaxAbsoluteFlatDeviceBrightness, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
                     </Border>
                 </StackPanel>
-                <!--  End Dynamic Exposure Mode  -->
             </DataTemplate>
             <DataTemplate x:Key="DynamicBrightness">
-                <!--  Start Dynamic Brightness Mode  -->
-                <StackPanel Orientation="Vertical">
-                    <Border
-                        Margin="0,0,0,5"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="0,0,0,1">
-                        <Grid Margin="0,0,0,5" VerticalAlignment="Center">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="120" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock
-                                Grid.Column="0"
-                                VerticalAlignment="Center"
-                                Text="{ns:Loc LblBinning}" />
-                            <ComboBox
-                                Grid.Column="1"
-                                HorizontalAlignment="Stretch"
-                                DisplayMemberPath="Name"
-                                ItemsSource="{Binding CameraInfo.BinningModes, Converter={StaticResource DefaultBinningModesConverter}}"
-                                SelectedItem="{Binding Settings.Binning, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                SelectedValuePath="Name" />
-                        </Grid>
-                    </Border>
-
-                    <!--  Gain  -->
-                    <Border
-                        Margin="0,0,0,5"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="0,0,0,1"
-                        Visibility="{Binding Source={StaticResource CameraInfo}, Path=Data.CanGetGain, Converter={StaticResource VisibilityConverter}, FallbackValue=Collapsed, UpdateSourceTrigger=PropertyChanged}">
-                        <Grid Margin="0,0,0,5" VerticalAlignment="Center">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="120" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="{ns:Loc LblGain}" />
-                            <Grid Grid.Column="1" Margin="0,0,0,0">
-                                <ninactrl:HintTextBox
-                                    Grid.Column="1"
-                                    MinWidth="40"
-                                    Margin="0,0,0,0"
-                                    VerticalAlignment="Center"
-                                    HorizontalContentAlignment="Right"
-                                    VerticalContentAlignment="Center"
-                                    Foreground="{StaticResource PrimaryBrush}"
-                                    TextAlignment="Right">
-                                    <ninactrl:HintTextBox.HintText>
-                                        <Binding
-                                            Converter="{StaticResource CameraDefaultValueConverter}"
-                                            Mode="OneWay"
-                                            Path="Data.DefaultGain"
-                                            Source="{StaticResource CameraInfo}"
-                                            UpdateSourceTrigger="PropertyChanged" />
-                                    </ninactrl:HintTextBox.HintText>
-                                    <ninactrl:HintTextBox.Text>
-                                        <Binding
-                                            Converter="{StaticResource MinusOneToEmptyStringConverter}"
-                                            Mode="TwoWay"
-                                            Path="Settings.Gain"
-                                            UpdateSourceTrigger="PropertyChanged">
-                                            <Binding.ValidationRules>
-                                                <util:ShortRangeRule>
-                                                    <util:ShortRangeRule.ValidRange>
-                                                        <util:ShortRangeChecker Maximum="32767" Minimum="-1" />
-                                                    </util:ShortRangeRule.ValidRange>
-                                                </util:ShortRangeRule>
-                                            </Binding.ValidationRules>
-                                        </Binding>
-                                    </ninactrl:HintTextBox.Text>
-                                </ninactrl:HintTextBox>
-                                <!--<ComboBox
-                                    DisplayMemberPath="Text"
-                                    IsSynchronizedWithCurrentItem="True"
-                                    SelectedValuePath="Text"
-                                    Visibility="{Binding Source={StaticResource CameraInfo}, Path=Data.Gains, Converter={StaticResource CollectionContainsItemsToVisibilityConverter}}">
-                                    <ComboBox.ItemsSource>
-                                        <CompositeCollection>
-                                            <TextBlock Text="{Binding Source={StaticResource CameraInfo}, Path=Data.DefaultGain, UpdateSourceTrigger=PropertyChanged, StringFormat=({0})}" />
-                                            <CollectionContainer Collection="{Binding Source={StaticResource CameraInfo}, Path=Data.Gains, Converter={StaticResource IntListToTextBlockListConverter}}" />
-                                        </CompositeCollection>
-                                    </ComboBox.ItemsSource>
-                                    <ComboBox.SelectedValue>
-                                        <MultiBinding
-                                            Converter="{StaticResource MinusOneToBaseValueConverter}"
-                                            Mode="TwoWay"
-                                            UpdateSourceTrigger="PropertyChanged">
-                                            <Binding
-                                                Mode="TwoWay"
-                                                Path="Settings.Gain"
-                                                UpdateSourceTrigger="PropertyChanged" />
-                                            <Binding
-                                                Mode="OneWay"
-                                                Path="Data.DefaultGain"
-                                                Source="{StaticResource CameraInfo}"
-                                                UpdateSourceTrigger="PropertyChanged" />
-                                        </MultiBinding>
-                                    </ComboBox.SelectedValue>
-                                </ComboBox>-->
-                            </Grid>
-                        </Grid>
-                    </Border>
-
-                    <!--  Offset  -->
-                    <Border
-                        Margin="0,0,0,5"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="0,0,0,1"
-                        Visibility="{Binding Source={StaticResource CameraInfo}, Path=Data.CanGetGain, Converter={StaticResource VisibilityConverter}, FallbackValue=Collapsed, UpdateSourceTrigger=PropertyChanged}">
-                        <Grid Margin="0,0,0,5">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="120" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="{ns:Loc LblOffset}" />
-                            <ninactrl:HintTextBox
-                                Grid.Column="1"
-                                MinWidth="40"
-                                Margin="0,0,0,0"
-                                VerticalAlignment="Center"
-                                HorizontalContentAlignment="Right"
-                                VerticalContentAlignment="Center"
-                                Foreground="{StaticResource PrimaryBrush}"
-                                TextAlignment="Right">
-                                <ninactrl:HintTextBox.HintText>
-                                    <Binding
-                                        Converter="{StaticResource CameraDefaultValueConverter}"
-                                        Mode="OneWay"
-                                        Path="Data.DefaultOffset"
-                                        Source="{StaticResource CameraInfo}"
-                                        UpdateSourceTrigger="PropertyChanged" />
-                                </ninactrl:HintTextBox.HintText>
-                                <ninactrl:HintTextBox.Text>
-                                    <Binding
-                                        Converter="{StaticResource MinusOneToEmptyStringConverter}"
-                                        Mode="TwoWay"
-                                        Path="Settings.Offset"
-                                        UpdateSourceTrigger="PropertyChanged">
-                                        <Binding.ValidationRules>
-                                            <util:ShortRangeRule>
-                                                <util:ShortRangeRule.ValidRange>
-                                                    <util:ShortRangeChecker Maximum="32767" Minimum="-1" />
-                                                </util:ShortRangeRule.ValidRange>
-                                            </util:ShortRangeRule>
-                                        </Binding.ValidationRules>
-                                    </Binding>
-                                </ninactrl:HintTextBox.Text>
-                            </ninactrl:HintTextBox>
-                        </Grid>
-                    </Border>
+                <StackPanel>
                     <Border
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
@@ -492,159 +324,9 @@
                         </Grid>
                     </Border>
                 </StackPanel>
-                <!--  End Dynamic Brightness Mode  -->
             </DataTemplate>
             <DataTemplate x:Key="SkyFlat">
-                <!--  Start SkyFlat Mode  -->
-                <StackPanel Orientation="Vertical">
-                    <Border ToolTip="{ns:Loc LblSkyFlatBinTip}"
-                        Margin="0,0,0,5"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="0,0,0,1">
-                        <Grid Margin="0,0,0,5" VerticalAlignment="Center">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="120" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock
-                                Grid.Column="0"
-                                VerticalAlignment="Center"
-                                Text="{ns:Loc LblBinning}" />
-                            <ComboBox
-                                Grid.Column="1"
-                                HorizontalAlignment="Stretch"
-                                DisplayMemberPath="Name"
-                                ItemsSource="{Binding CameraInfo.BinningModes, Converter={StaticResource DefaultBinningModesConverter}}"
-                                SelectedItem="{Binding Settings.Binning, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                SelectedValuePath="Name" />
-                        </Grid>
-                    </Border>
-
-                    <!--  Gain  -->
-                    <Border ToolTip="{ns:Loc LblSkyFlatGainTip}"
-                        Margin="0,0,0,5"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="0,0,0,1"
-                        Visibility="{Binding Source={StaticResource CameraInfo}, Path=Data.CanGetGain, Converter={StaticResource VisibilityConverter}, FallbackValue=Collapsed, UpdateSourceTrigger=PropertyChanged}">
-                        <Grid Margin="0,0,0,5" VerticalAlignment="Center">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="120" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="{ns:Loc LblGain}" />
-                            <Grid Grid.Column="1" Margin="0,0,0,0">
-                                <ninactrl:HintTextBox
-                                    Grid.Column="1"
-                                    MinWidth="40"
-                                    Margin="0,0,0,0"
-                                    VerticalAlignment="Center"
-                                    HorizontalContentAlignment="Right"
-                                    VerticalContentAlignment="Center"
-                                    Foreground="{StaticResource PrimaryBrush}"
-                                    TextAlignment="Right">
-                                    <ninactrl:HintTextBox.HintText>
-                                        <Binding
-                                            Converter="{StaticResource CameraDefaultValueConverter}"
-                                            Mode="OneWay"
-                                            Path="Data.DefaultGain"
-                                            Source="{StaticResource CameraInfo}"
-                                            UpdateSourceTrigger="PropertyChanged" />
-                                    </ninactrl:HintTextBox.HintText>
-                                    <ninactrl:HintTextBox.Text>
-                                        <Binding
-                                            Converter="{StaticResource MinusOneToEmptyStringConverter}"
-                                            Mode="TwoWay"
-                                            Path="Settings.Gain"
-                                            UpdateSourceTrigger="PropertyChanged">
-                                            <Binding.ValidationRules>
-                                                <util:ShortRangeRule>
-                                                    <util:ShortRangeRule.ValidRange>
-                                                        <util:ShortRangeChecker Maximum="32767" Minimum="-1" />
-                                                    </util:ShortRangeRule.ValidRange>
-                                                </util:ShortRangeRule>
-                                            </Binding.ValidationRules>
-                                        </Binding>
-                                    </ninactrl:HintTextBox.Text>
-                                </ninactrl:HintTextBox>
-                                <!--<ComboBox
-                                    DisplayMemberPath="Text"
-                                    IsSynchronizedWithCurrentItem="True"
-                                    SelectedValuePath="Text"
-                                    Visibility="{Binding Source={StaticResource CameraInfo}, Path=Data.Gains, Converter={StaticResource CollectionContainsItemsToVisibilityConverter}}">
-                                    <ComboBox.ItemsSource>
-                                        <CompositeCollection>
-                                            <TextBlock Text="{Binding Source={StaticResource CameraInfo}, Path=Data.DefaultGain, UpdateSourceTrigger=PropertyChanged, StringFormat=({0})}" />
-                                            <CollectionContainer Collection="{Binding Source={StaticResource CameraInfo}, Path=Data.Gains, Converter={StaticResource IntListToTextBlockListConverter}}" />
-                                        </CompositeCollection>
-                                    </ComboBox.ItemsSource>
-                                    <ComboBox.SelectedValue>
-                                        <MultiBinding
-                                            Converter="{StaticResource MinusOneToBaseValueConverter}"
-                                            Mode="TwoWay"
-                                            UpdateSourceTrigger="PropertyChanged">
-                                            <Binding
-                                                Mode="TwoWay"
-                                                Path="Settings.Gain"
-                                                UpdateSourceTrigger="PropertyChanged" />
-                                            <Binding
-                                                Mode="OneWay"
-                                                Path="Data.DefaultGain"
-                                                Source="{StaticResource CameraInfo}"
-                                                UpdateSourceTrigger="PropertyChanged" />
-                                        </MultiBinding>
-                                    </ComboBox.SelectedValue>
-                                </ComboBox>-->
-                            </Grid>
-                        </Grid>
-                    </Border>
-
-                    <!--  Offset  -->
-                    <Border ToolTip="{ns:Loc LblSkyFlatOffsetTip}"
-                        Margin="0,0,0,5"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="0,0,0,1"
-                        Visibility="{Binding Source={StaticResource CameraInfo}, Path=Data.CanGetGain, Converter={StaticResource VisibilityConverter}, FallbackValue=Collapsed, UpdateSourceTrigger=PropertyChanged}">
-                        <Grid Margin="0,0,0,5">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="120" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="{ns:Loc LblOffset}" />
-                            <ninactrl:HintTextBox
-                                Grid.Column="1"
-                                MinWidth="40"
-                                Margin="0,0,0,0"
-                                VerticalAlignment="Center"
-                                HorizontalContentAlignment="Right"
-                                VerticalContentAlignment="Center"
-                                Foreground="{StaticResource PrimaryBrush}"
-                                TextAlignment="Right">
-                                <ninactrl:HintTextBox.HintText>
-                                    <Binding
-                                        Converter="{StaticResource CameraDefaultValueConverter}"
-                                        Mode="OneWay"
-                                        Path="Data.DefaultOffset"
-                                        Source="{StaticResource CameraInfo}"
-                                        UpdateSourceTrigger="PropertyChanged" />
-                                </ninactrl:HintTextBox.HintText>
-                                <ninactrl:HintTextBox.Text>
-                                    <Binding
-                                        Converter="{StaticResource MinusOneToEmptyStringConverter}"
-                                        Mode="TwoWay"
-                                        Path="Settings.Offset"
-                                        UpdateSourceTrigger="PropertyChanged">
-                                        <Binding.ValidationRules>
-                                            <util:ShortRangeRule>
-                                                <util:ShortRangeRule.ValidRange>
-                                                    <util:ShortRangeChecker Maximum="32767" Minimum="-1" />
-                                                </util:ShortRangeRule.ValidRange>
-                                            </util:ShortRangeRule>
-                                        </Binding.ValidationRules>
-                                    </Binding>
-                                </ninactrl:HintTextBox.Text>
-                            </ninactrl:HintTextBox>
-                        </Grid>
-                    </Border>
+                <StackPanel>
                     <Border ToolTip="{ns:Loc LblSkyFlatMinimumTip}"
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
@@ -696,24 +378,21 @@
                         </Grid>
                     </Border>
                 </StackPanel>
-                <!--  End SkyFlat Mode  -->
-            </DataTemplate>
-            <DataTemplate x:Key="Default">
-                <Grid />
             </DataTemplate>
         </StackPanel.Resources>
 
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource CameraSettings}" />
         <ContentControl Content="{Binding}">
             <ContentControl.Style>
                 <Style TargetType="ContentControl">
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding ElementName=SettingsHost, Path=DataContext.FlatWizardMode}" Value="0">
+                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:FlatWizardView}}, Path=DataContext.FlatWizardMode}" Value="{x:Static enum:FlatWizardMode.DYNAMICEXPOSURE}">
                             <Setter Property="ContentTemplate" Value="{StaticResource DynamicExposure}" />
                         </DataTrigger>
-                        <DataTrigger Binding="{Binding ElementName=SettingsHost, Path=DataContext.FlatWizardMode}" Value="1">
+                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:FlatWizardView}}, Path=DataContext.FlatWizardMode}" Value="{x:Static enum:FlatWizardMode.DYNAMICBRIGHTNESS}">
                             <Setter Property="ContentTemplate" Value="{StaticResource DynamicBrightness}" />
                         </DataTrigger>
-                        <DataTrigger Binding="{Binding ElementName=SettingsHost, Path=DataContext.FlatWizardMode}" Value="2">
+                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:FlatWizardView}}, Path=DataContext.FlatWizardMode}" Value="{x:Static enum:FlatWizardMode.SKYFLAT}">
                             <Setter Property="ContentTemplate" Value="{StaticResource SkyFlat}" />
                         </DataTrigger>
                     </Style.Triggers>

@@ -16,8 +16,7 @@ using NINA.Equipment.Equipment.MySafetyMonitor;
 using NINA.Equipment.Equipment.MyTelescope;
 using NINA.Equipment.Interfaces;
 using NINA.Equipment.Interfaces.Mediator;
-using NINA.Equipment.Interfaces.ViewModel;
-using NINA.ViewModel.FlatWizard;
+using NINA.Test.FlatDevice;
 using NINA.Equipment.Model;
 using NINA.Image.Interfaces;
 using NINA.Profile;
@@ -98,14 +97,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             confirmOpenShutter = new Mock<Func<CancellationToken, bool>>(MockBehavior.Strict);
 
             mean = _ => 32768;
-            imaging = new Mock<IImagingMediator>();
-            imaging.Setup(i => i.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(),
-                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<string>()))
-                .ReturnsAsync((CaptureSequence sequence, CancellationToken token, IProgress<ApplicationStatus> _, string target) => {
-                    captured.Add(sequence);
-                    clock.Utc = clock.Utc.AddSeconds(sequence.ExposureTime + 1);
-                    return SkyFlatTest.CreateExposureData(mean(sequence));
-                });
+            imaging = CreateImagingMediator();
 
             var saving = new Mock<IImageSaveMediator>();
             saves = saving.As<IConfirmedImageSave>();
@@ -119,6 +111,19 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
 
         [TearDown]
         public void TearDown() => profile.Dispose();
+
+        private Mock<IImagingMediator> CreateImagingMediator() {
+            var mediator = new Mock<IImagingMediator>();
+            mediator.Setup(i => i.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<string>()))
+                .ReturnsAsync((CaptureSequence sequence, CancellationToken token, IProgress<ApplicationStatus> _, string target) => {
+                    captured.Add(sequence);
+                    clock.Utc = clock.Utc.AddSeconds(sequence.ExposureTime + 1);
+                    return SkyFlatTest.CreateExposureData(mean(sequence));
+                });
+
+            return mediator;
+        }
 
         private SkyFlatSettings History => ((IHasSkyFlatSettings)profile.FlatWizardSettings).SkyFlats;
 
@@ -556,9 +561,9 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             var directory = Directory.CreateTempSubdirectory();
             profile.ImageFileSettings.FilePath = directory.FullName;
             var panel = new Mock<IFlatDeviceMediator>();
-            using var wizard = new FlatWizardVM(profiles.Object, Mock.Of<IImagingVM>(), Mock.Of<ICameraMediator>(), wheel.Object,
-                telescope.Object, panel.Object, Mock.Of<IImageGeometryProvider>(), Mock.Of<IApplicationStatusMediator>(),
-                Mock.Of<IMyMessageBoxVM>(), null!, Mock.Of<IImageSaveMediator>(), null!, controller);
+            var preview = CreateImagingMediator();
+            using var wizard = FlatWizardTestFactory.Create(profiles.Object, wheel: wheel.Object, mount: telescope.Object,
+                device: panel.Object, preview: preview.Object, skySessions: controller);
             wizard.FlatWizardMode = FlatWizardMode.SKYFLAT;
             wizard.MultiFilterTab = 1;
             wizard.Filters[0].IsChecked = true;
@@ -590,12 +595,13 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
 
             try {
                 (await wizard.StartFlatMagic(wizard.Filters, new Nito.AsyncEx.PauseTokenSource().Token)).Should().BeTrue();
+                imaging.Invocations.Should().BeEmpty();
                 var evening = History.Observations.ToArray();
                 evening.Should().OnlyContain(x => x.AutomaticPointing);
                 telescope.Verify(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()), Times.Once);
                 evening.Select(x => x.FilterName).Should().Equal("opaque", "clear");
-                wizard.SkySessionResult.Should().Contain("1/1");
-                wizard.SkyForecast.Should().HaveCount(2).And.OnlyContain(row => row.Nights == 1);
+                wizard.Sky.Result.Should().Contain("1/1");
+                wizard.Sky.Forecast.Should().HaveCount(2).And.OnlyContain(row => row.Nights == 1);
                 History.AutomaticPointing.Should().BeFalse();
                 panel.Invocations.Select(x => x.Method.Name).Should().OnlyContain(x => x == "RegisterConsumer");
 

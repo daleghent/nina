@@ -116,6 +116,7 @@
                         </Grid>
                     </Border>
                     <Border
+                        Style="{StaticResource ManualFlatControls}"
                         Margin="0,0,0,5"
                         BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="0,0,0,0">
@@ -136,16 +137,6 @@
                                 MinValue="0"
                                 Value="{Binding DarkFlatCount, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" />
                         </Grid>
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Visibility" Value="Visible" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding FlatWizardMode}" Value="2">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
                     </Border>
 
                     <Border
@@ -167,16 +158,6 @@
                                 HorizontalAlignment="Left"
                                 IsChecked="{Binding Source={StaticResource ProfileService}, Path=ActiveProfile.FlatWizardSettings.OpenForDarkFlats, Mode=TwoWay}" />
                         </Grid>
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Visibility" Value="Visible" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding FlatWizardMode}" Value="2">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
                     </Border>
 
                     <Border
@@ -198,16 +179,6 @@
                                 HorizontalAlignment="Left"
                                 IsChecked="{Binding Source={StaticResource ProfileService}, Path=ActiveProfile.FlatWizardSettings.OpenWhenDone, Mode=TwoWay}" />
                         </Grid>
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Visibility" Value="Visible" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding FlatWizardMode}" Value="2">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
                     </Border>
 
                     <Border x:Name="ZenithControls"
@@ -256,16 +227,16 @@
                                 </Style.Triggers>
                             </Style>
                         </StackPanel.Style>
-                        <sky:SkyFlatOptionsView x:Name="SkyOptions" DataContext="{Binding SkySettings}" ShowPointingChoice="False" />
+                        <sky:SkyFlatOptionsView x:Name="SkyOptions" DataContext="{Binding Sky.Settings}" ShowPointingChoice="False" />
                         <TextBlock Text="{ns:Loc LblSkyFlatNote}" />
-                        <TextBox Text="{Binding SkySessionNote, UpdateSourceTrigger=PropertyChanged}" ToolTip="{ns:Loc LblSkyFlatNoteTip}" />
-                        <TextBlock Text="{Binding SkySessionResult}" TextWrapping="Wrap" />
+                        <TextBox Text="{Binding Sky.Note, UpdateSourceTrigger=PropertyChanged}" ToolTip="{ns:Loc LblSkyFlatNoteTip}" />
+                        <TextBlock Text="{Binding Sky.Result}" TextWrapping="Wrap" />
                         <Expander Header="{ns:Loc LblSkyFlatTraining}" ToolTip="{ns:Loc LblSkyFlatForecastTip}">
                             <StackPanel>
-                                <Button Command="{Binding RefreshSkyForecastCommand}" ToolTip="{ns:Loc LblSkyFlatForecastTip}" Content="{ns:Loc LblSkyFlatForecast}" />
-                                <TextBlock Text="{Binding SkyWindowEstimate}" TextWrapping="Wrap" />
+                                <Button Command="{Binding Sky.RefreshForecastCommand}" ToolTip="{ns:Loc LblSkyFlatForecastTip}" Content="{ns:Loc LblSkyFlatForecast}" />
+                                <TextBlock Text="{Binding Sky.WindowEstimate}" TextWrapping="Wrap" />
                                 <DataGrid AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
-                                          ItemsSource="{Binding SkyForecast}" SelectedItem="{Binding SelectedForecast}">
+                                          ItemsSource="{Binding Sky.Forecast}" SelectedItem="{Binding Sky.SelectedForecast}">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="{ns:Loc LblFilter}" Binding="{Binding Filter}" />
                                         <DataGridTextColumn Header="{ns:Loc LblSkyFlatOpening}" Binding="{Binding Opening}" />
@@ -276,7 +247,7 @@
                                         <DataGridTextColumn Header="{ns:Loc LblSkyFlatNote}" Binding="{Binding Note}" />
                                     </DataGrid.Columns>
                                 </DataGrid>
-                                <Button Command="{Binding ForgetSkyTrainingCommand}" ToolTip="{ns:Loc LblSkyFlatClearTip}" Content="{ns:Loc LblSkyFlatClear}" />
+                                <Button Command="{Binding Sky.ForgetTrainingCommand}" ToolTip="{ns:Loc LblSkyFlatClearTip}" Content="{ns:Loc LblSkyFlatClear}" />
                             </StackPanel>
                         </Expander>
                     </StackPanel>
@@ -478,7 +449,7 @@
                             Grid.Column="1"
                             VerticalAlignment="Center"
                             IsEnabled="False"
-                            Text="{Binding ActiveFlatInstruction.Items[4].Items[0].ExposureTime, FallbackValue=0, UpdateSourceTrigger=PropertyChanged, StringFormat={}{0:0.00000 s}}" />
+                            Text="{Binding CalculatedExposureTime, Mode=OneWay, StringFormat={}{0:0.00000 s}}" />
                     </Grid>
                 </Border>
                 <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
@@ -496,7 +467,7 @@
                             Grid.Column="1"
                             VerticalAlignment="Center"
                             IsEnabled="False"
-                            Text="{Binding ActiveFlatInstruction.DeterminedHistogramADU, FallbackValue=0, UpdateSourceTrigger=PropertyChanged, StringFormat={}{0:N0} ADU}" />
+                            Text="{Binding CalculatedHistogramMean, Mode=OneWay, StringFormat={}{0:N0} ADU}" />
                     </Grid>
                 </Border>
             </StackPanel>

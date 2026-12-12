@@ -41,6 +41,14 @@ In practice, `NINA` is the composition root for the whole application even thoug
 - `External/` and `Utility/`
   Ship native DLLs and helper executables such as `exiftool.exe` that other projects call at runtime.
 
+### Flat Wizard
+
+[FlatWizardVM](ViewModel/FlatWizard/FlatWizardVM.cs) owns the filter selection, camera capture block, pause and cancellation controls, and preview. Both workflows use the preview imaging mediator created for this wizard in [IoCBindings](Utility/IoCBindings.cs).
+
+[PanelFlatWorkflow](ViewModel/FlatWizard/PanelFlatWorkflow.cs) runs one `AutoExposureFlat` or `AutoBrightnessFlat` instruction per checked filter. Each instruction supplies the live readouts and the exposure for that filter’s dark flats. The workflow owns cover handling across filters and dark flats.
+
+[SkyFlatWorkflow](ViewModel/FlatWizard/SkyFlatWorkflow.cs) passes all selected filters to the [twilight session controller](../NINA.Sequencer/ARCHITECTURE.md#twilight-sky-flats) together. Forecast and capture use the same filter mapping and automatic pointing policy. Profile changes rebind the sky settings and clear the wizard’s session display.
+
 ## Dependency Position
 
 `NINA` depends on almost every library project in the solution:

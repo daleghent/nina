@@ -1,19 +1,14 @@
 using FluentAssertions;
 using Moq;
 using NINA.Core.Enum;
-using NINA.Core.Interfaces;
 using NINA.Core.Locale;
-using NINA.Core.Model;
-using NINA.Equipment.Interfaces.Mediator;
-using NINA.Equipment.Interfaces.ViewModel;
 using NINA.Profile.Interfaces;
 using NINA.Profile;
 using NINA.Sequencer.SequenceItem.FlatDevice;
 using NINA.Test.Sequencer.Editing;
 using NINA.View.Equipment;
 using NINA.View;
-using NINA.ViewModel.FlatWizard;
-using NINA.WPF.Base.Interfaces.Mediator;
+using NINA.Test.FlatDevice;
 using NUnit.Framework;
 using System.Linq;
 using System.Threading;
@@ -89,31 +84,41 @@ namespace NINA.Test.View {
         }
 
         [Test]
-        public void WizardModeSwitchesBetweenZenithControlsAndTwilightOptions() {
+        public void WizardModeSwitchesEditorsAndDisplaysTheCurrentPanelMeasurements() {
             using var scope = new CoreEditorTestScope(initializeEditor: false);
             LoadControlResources();
-            var view = new FlatWizardView();
+            Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary {
+                Source = new Uri("/NINA;component/Resources/StaticResources/DataTemplates.xaml", UriKind.Relative)
+            });
+            using var profile = new NINA.Profile.Profile();
+            var profiles = Mock.Of<IProfileService>(service => service.ActiveProfile == profile);
+            using var wizard = FlatWizardTestFactory.Create(profiles);
+            var view = new FlatWizardView { DataContext = wizard };
             scope.Host.Content = view;
+            scope.Window.Show();
+
             var zenith = (Border)view.FindName("ZenithControls");
             var sky = (SkyFlatOptionsView)view.FindName("SkyOptions");
             var optionsPanel = (FrameworkElement)sky.Parent;
-            using var profile = new NINA.Profile.Profile();
-            var profiles = Mock.Of<IProfileService>(service => service.ActiveProfile == profile);
-            using var wizard = new FlatWizardVM(profiles, Mock.Of<IImagingVM>(), Mock.Of<ICameraMediator>(),
-                Mock.Of<IFilterWheelMediator>(), Mock.Of<ITelescopeMediator>(), Mock.Of<IFlatDeviceMediator>(),
-                Mock.Of<IImageGeometryProvider>(), Mock.Of<IApplicationStatusMediator>(), Mock.Of<IMyMessageBoxVM>(),
-                null!, Mock.Of<IImageSaveMediator>(), null!, null!);
-            view.DataContext = wizard;
-            wizard.FlatWizardMode = FlatWizardMode.SKYFLAT;
-            CoreEditorTestScope.Drain();
-            zenith.Visibility.Should().Be(Visibility.Collapsed);
-            optionsPanel.Visibility.Should().Be(Visibility.Visible);
-            sky.ShowPointingChoice.Should().BeFalse();
+            foreach (var mode in new[] { FlatWizardMode.SKYFLAT, FlatWizardMode.DYNAMICBRIGHTNESS, FlatWizardMode.DYNAMICEXPOSURE }) {
+                wizard.FlatWizardMode = mode;
+                CoreEditorTestScope.Drain();
+                var editor = CoreEditorTestScope.Descendants<FlatWizardFilterSettingsWrapperView>(view).Single();
+                var labels = CoreEditorTestScope.Descendants<TextBlock>(editor).Select(label => label.Text).ToList();
+                labels.Count(label => label == Loc.Instance["LblBinning"]).Should().Be(1);
+                labels.Contains(Loc.Instance["LblFlatPanelMinBrightness"]).Should().Be(mode == FlatWizardMode.DYNAMICBRIGHTNESS);
+                labels.Contains(Loc.Instance["LblFlatMinExposureTime"]).Should().Be(mode != FlatWizardMode.DYNAMICBRIGHTNESS);
+                zenith.Visibility.Should().Be(mode == FlatWizardMode.SKYFLAT ? Visibility.Collapsed : Visibility.Visible);
+                optionsPanel.Visibility.Should().Be(mode == FlatWizardMode.SKYFLAT ? Visibility.Visible : Visibility.Collapsed);
+            }
 
-            wizard.FlatWizardMode = FlatWizardMode.DYNAMICEXPOSURE;
+            sky.ShowPointingChoice.Should().BeFalse();
+            sky.DataContext.Should().BeSameAs(wizard.Sky.Settings);
+            wizard.CalculatedExposureTime = 1.25;
+            wizard.CalculatedHistogramMean = 512;
             CoreEditorTestScope.Drain();
-            zenith.Visibility.Should().Be(Visibility.Visible);
-            optionsPanel.Visibility.Should().Be(Visibility.Collapsed);
+            var text = CoreEditorTestScope.Descendants<TextBox>(view).Select(box => box.Text);
+            text.Should().Contain("1.25000 s").And.Contain("512 ADU");
         }
 
         [Test]
