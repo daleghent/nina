@@ -10,6 +10,16 @@ namespace NINA.Profile {
 
     [DataContract, ObservableObject]
     public partial class SkyFlatSessionOptions {
+        private const double DefaultUpperSunAltitude = 15;
+        private const double DefaultCloudThresholdPercent = 15;
+
+        [OnDeserializing]
+        private void InitializeOptions(StreamingContext context) {
+            UpperSunAltitude = DefaultUpperSunAltitude;
+            CloudThresholdPercent = DefaultCloudThresholdPercent;
+            PointingAltitude = 75;
+            RecenterTolerance = 1;
+        }
 
         [DataMember, ObservableProperty]
         public partial bool Dawn { get; set; }
@@ -33,10 +43,13 @@ namespace NINA.Profile {
         public partial bool Dither { get; set; }
 
         [DataMember, ObservableProperty]
-        public partial double UpperSunAltitude { get; set; }
+        public partial double CloudThresholdPercent { get; set; } = DefaultCloudThresholdPercent;
 
         [DataMember, ObservableProperty]
-        public partial double LowerSunAltitude { get; set; } = -12;
+        public partial double UpperSunAltitude { get; set; } = DefaultUpperSunAltitude;
+
+        [DataMember, ObservableProperty]
+        public partial double LowerSunAltitude { get; set; }
 
         [DataMember, ObservableProperty]
         public partial double PointingAltitude { get; set; } = 75;
@@ -48,6 +61,7 @@ namespace NINA.Profile {
             return new SkyFlatSessionOptions {
                 Dawn = Dawn,
                 Dither = Dither,
+                CloudThresholdPercent = CloudThresholdPercent,
                 AutomaticPointing = AutomaticPointing,
                 UnparkBeforeSlew = UnparkBeforeSlew,
                 OfferToOpenShutter = OfferToOpenShutter,
@@ -75,9 +89,6 @@ namespace NINA.Profile {
         [OnDeserializing]
         private void Initialize(StreamingContext context) {
             historyLock = new object();
-            LowerSunAltitude = -12;
-            PointingAltitude = 75;
-            RecenterTolerance = 1;
             Observations = [];
         }
 

@@ -63,8 +63,8 @@
             <Label Content="{ns:Loc LblSkyFlatAutomaticOrder}" Target="{Binding ElementName=AutomaticOrderSwitch}" />
         </DockPanel>
         <DockPanel Margin="0,1" ToolTip="{ns:Loc LblSkyFlatDitherTip}">
-            <CheckBox x:Name="DitherSwitch" DockPanel.Dock="Right" IsChecked="{Binding Dither}" AutomationProperties.Name="{ns:Loc LblDither}" />
-            <Label Content="{ns:Loc LblDither}" Target="{Binding ElementName=DitherSwitch}" />
+            <CheckBox x:Name="DitherSwitch" DockPanel.Dock="Right" IsChecked="{Binding Dither}" AutomationProperties.Name="{ns:Loc LblSkyFlatDither}" />
+            <Label Content="{ns:Loc LblSkyFlatDither}" Target="{Binding ElementName=DitherSwitch}" />
         </DockPanel>
         <Grid Margin="0,4">
             <Grid.ColumnDefinitions>
@@ -72,6 +72,7 @@
                 <ColumnDefinition Width="*" MinWidth="85" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -113,6 +114,15 @@
                 Text="{Binding RecenterTolerance, UpdateSourceTrigger=PropertyChanged}"
                 ToolTip="{ns:Loc LblSkyFlatRecenterToleranceTip}"
                 Unit="°" />
+            <Label Grid.Row="4" Content="{ns:Loc LblSkyFlatCloudThreshold}" ToolTip="{ns:Loc LblSkyFlatCloudThresholdTip}" Target="{Binding ElementName=CloudThreshold}" />
+            <ninactrl:UnitTextBox
+                x:Name="CloudThreshold"
+                Grid.Row="4"
+                Grid.Column="1"
+                Margin="0,1"
+                Text="{Binding CloudThresholdPercent, UpdateSourceTrigger=PropertyChanged}"
+                ToolTip="{ns:Loc LblSkyFlatCloudThresholdTip}"
+                Unit="%" />
         </Grid>
     </StackPanel>
 </UserControl>

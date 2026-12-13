@@ -33,6 +33,7 @@ This allows you to safely return to a stable release if needed.
 - Mark a light-blocking wheel slot as Opaque in Filter Wheel options to exclude it from flats. Enable automatic rotation to keep it in place through consecutive dark and bias exposures and return to the previous filter afterward.
 - Sky Flats in the Flat Wizard waits for the selected dusk or dawn and automatically points the mount opposite the Sun. The Advanced Sequencer offers the same session with a choice of pointing modes. Both can unpark the mount before the first slew, ask to open a closed dome shutter, and select filters automatically. Enable **Park mount after sky flats** to park when the session finishes or the last attempt fails. The Wizard forecasts per-filter twilight windows, and Equipment → Filter Wheel shows the active profile’s measured exposures, window edges, and session notes.
 - Sky Flats now honors retry and error settings when a predicted exposure exceeds the configured limits, and incomplete captures no longer count as completed frames.
+- Twilight sky flat sessions now log each frame’s mean ADU, acceptance limits and decision, report the stopping reason and per-filter totals, and clear progress on exit. New settings use Sun altitudes of 0° to +15°. Adjust **Cloud rejection threshold** to recheck sudden brightness changes or set it to 0 to disable the check.
 - Fixed missing synchronization in native QHY, ToupTek-family, FTDI, SBIG and Moravian SDK calls to prevent overlapping operations and premature handle release.
 - Dome parking now checks that the driver reports it is parked after movement stops and reports a failure if it is not. A fixed 10-minute timeout aborts parking if it does not complete.
 - ASCOM and Alpaca cameras now apply their reported Bayer X/Y offsets when automatically debayering previews, so non-RGGB phases display the correct colors while preserving the original image metadata.
@@ -65,6 +66,7 @@ This allows you to safely return to a stable release if needed.
 - Canceling a native Nikon automatic shutter exposure no longer sends an unsupported Bulb termination command that could terminate N.I.N.A.
 
 ## Improvements
+- The Flat Wizard now plots each sky filter’s estimated window, saved frames and skipped attempts against local time and Sun elevation. Select a filter to review mean ADU, exposure duration or ADU per second, and click the preview to enlarge it.
 - XISF images with ZLIB compression are saved 3 to 5 times faster at the same compression level, using the zlib built into .NET for saving and reading. The file format does not change.
 - Plugins can now provide primary and blind plate solvers, including optional embedded settings. Profiles retain unavailable plugin selections and report an error only when those solvers are used.
 - **Equipment hubs**

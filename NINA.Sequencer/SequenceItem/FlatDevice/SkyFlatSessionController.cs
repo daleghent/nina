@@ -40,7 +40,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         internal static SkyFlatSettings Training(IProfile profile) =>
             (profile.FlatWizardSettings as IHasSkyFlatSettings)?.SkyFlats ?? throw new InvalidOperationException(Loc.Instance["LblSkyFlatProfileUnavailable"]);
 
-        private static ObserverInfo Site(IProfile profile) => new() {
+        internal static ObserverInfo Site(IProfile profile) => new() {
             Latitude = profile.AstrometrySettings.Latitude,
             Longitude = profile.AstrometrySettings.Longitude,
             Elevation = profile.AstrometrySettings.Elevation
@@ -55,6 +55,10 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         internal string Validate(SkyFlatSessionOptions options, IReadOnlyList<SkyFlatFilter> rows) {
             if (rows.Count == 0 || rows.Any(IsOpaque)) {
                 return Loc.Instance["LblNoEligibleFlatFilter"];
+            }
+
+            if (options.CloudThresholdPercent is not (>= 0 and <= 100)) {
+                return Loc.Instance["LblSkyFlatInvalidCloudThreshold"];
             }
 
             if (!OptionsValid(options) || rows.Any(x => !x.IsValid)
@@ -98,10 +102,11 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         internal async Task<string> Run(SkyFlatSessionOptions options, IReadOnlyList<SkyFlatFilter> rows, SkyFlatRun run,
             string targetName, string note, Action<ImageMetaData> metadata, IProgress<ApplicationStatus> progress,
             CancellationToken token, Func<CancellationToken, Task> waitWhilePaused = null, IImagingMediator preview = null,
-            bool isLastAttempt = true) {
+            bool isLastAttempt = true, ISkyFlatMonitor monitor = null) {
             var requestedProfile = Profile;
             var armed = Now;
             var snapshot = options.Copy();
+            var source = Loc.Instance["LblSkyFlatSession"];
             await ownership.WaitAsync(token);
 
             // Losing the camera or wheel ends capture but can still leave the mount available to park.
@@ -148,6 +153,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
             bool needsWheel = rows.Any(x => x.FilterId != Guid.Empty);
             bool needsMount = snapshot.AutomaticPointing || snapshot.Dither || snapshot.ParkAfterSession;
+            string summary = null;
+
             try {
                 profiles.ProfileChanged += Changed;
                 profiles.LocationChanged += Changed;
@@ -167,22 +174,37 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 }
 
                 using var pointing = new SkyFlatPointing(profiles, telescope, dome, follower, guider, safety);
-                bool completed = false;
                 try {
                     string issue = Validate(snapshot, rows);
                     if (issue != null) {
                         throw new SequenceEntityFailedException(issue);
                     }
 
-                    var summary = await Acquire(snapshot, rows, run, armed, targetName, note, metadata, progress,
-                        waitWhilePaused, preview ?? imaging, pointing, active.Token);
-                    completed = true;
-                    return summary;
+                    Logger.Info($"Sky flat session {run.Id} starting. Twilight={(snapshot.Dawn ? "Dawn" : "Dusk")}, " +
+                        $"Sun altitude={snapshot.LowerSunAltitude}° to {snapshot.UpperSunAltitude}°, " +
+                        $"dither={snapshot.Dither}, cloud threshold={snapshot.CloudThresholdPercent}%, filters={Counts(rows)}");
+                    summary = await Acquire(snapshot, rows, run, armed, targetName, note, metadata, source, progress,
+                        waitWhilePaused, preview ?? imaging, pointing, monitor, active.Token);
                 } finally {
-                    await FinishAttempt(pointing, completed);
+                    await FinishAttempt(pointing, summary != null);
                 }
+
+                if (rows.Any(row => row.Saved < row.Count)) {
+                    Logger.Warning($"Sky flat session {run.Id}: {summary}");
+                } else {
+                    Logger.Info($"Sky flat session {run.Id}: {summary}");
+                }
+
+                return summary;
             } catch (OperationCanceledException) when (!token.IsCancellationRequested && active.IsCancellationRequested) {
+                Logger.Warning($"Sky flat session {run.Id}: {Loc.Instance["LblSkyFlatEquipmentChanged"]} {summary ?? Counts(rows)}");
                 throw new SequenceEntityFailedException(Loc.Instance["LblSkyFlatEquipmentChanged"]);
+            } catch (OperationCanceledException) {
+                Logger.Info($"Sky flat session {run.Id} cancelled. {summary ?? Counts(rows)}");
+                throw;
+            } catch (Exception ex) {
+                Logger.Error($"Sky flat session {run.Id} failed. {summary ?? Counts(rows)}", ex);
+                throw;
             } finally {
                 profiles.ProfileChanged -= Changed;
                 profiles.LocationChanged -= Changed;
@@ -192,13 +214,19 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 dome.Disconnected -= Disconnected;
                 safety.Disconnected -= Disconnected;
                 safety.IsSafeChanged -= SafetyChanged;
-                ownership.Release();
+
+                try {
+                    progress?.Report(new ApplicationStatus { Source = source });
+                } finally {
+                    ownership.Release();
+                }
             }
         }
 
         private async Task<string> Acquire(SkyFlatSessionOptions options, IReadOnlyList<SkyFlatFilter> rows, SkyFlatRun run, DateTime armed,
-            string targetName, string note, Action<ImageMetaData> metadata, IProgress<ApplicationStatus> progress,
-            Func<CancellationToken, Task> waitWhilePaused, IImagingMediator preview, SkyFlatPointing pointing, CancellationToken token) {
+            string targetName, string note, Action<ImageMetaData> metadata, string source, IProgress<ApplicationStatus> progress,
+            Func<CancellationToken, Task> waitWhilePaused, IImagingMediator preview, SkyFlatPointing pointing,
+            ISkyFlatMonitor monitor, CancellationToken token) {
             var profile = Profile;
             var site = Site(profile);
             var training = Training(profile);
@@ -223,15 +251,21 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             run.ParkPending = options.ParkAfterSession;
             var window = run.Window ??= TwilightFlatWindow.Find(run.ArmedUtc.Value, options.Dawn, options.LowerSunAltitude, options.UpperSunAltitude, Sun);
             var candidates = rows.Select(row => MakeCandidate(row, device, site, options)).ToArray();
-            var reason = "LblSkyFlatWindowClosed";
             token.ThrowIfCancellationRequested();
             if (window == null) {
-                return Summary("LblSkyFlatNoWindow", rows);
+                return Summary(Loc.Instance["LblSkyFlatNoWindow"], rows);
             }
 
+            Logger.Info($"Sky flat session {run.Id} window from {window.StartUtc:O} to {window.EndUtc:O}");
             foreach (var candidate in candidates) {
                 candidate.UpdatePrediction(training.Observations, run.Id);
             }
+
+            // Use the armed occurrence and site even when the wizard starts partway through twilight.
+            SkyFlatForecast Estimate(SkyFlatCandidate candidate) =>
+                ForecastFor(candidate, candidate.Matches(training.Observations).ToArray(), window, Sun, Now, options.Dawn);
+
+            monitor?.Start(window, Sun, candidates.Select(Estimate).ToArray());
 
             var probeStart = candidates.Select(c => window.Crossing(c.Prediction?.AltitudeAt(options.Dawn ? c.Maximum : c.Minimum) ?? double.NaN, Sun)
                 ?? window.StartUtc).Min();
@@ -254,14 +288,14 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
                 var pending = candidates.Where(c => c.Row.Saved < c.Row.Count && !c.Exhausted).ToArray();
                 if (pending.Length == 0) {
-                    reason = "LblSkyFlatExhausted";
                     break;
                 }
 
                 var earliest = first ? window.StartUtc.AddSeconds(-preparationSeconds) : window.StartUtc;
                 var next = new[] { earliest, probeStart, pending.Min(c => c.ProbeAfter) }.Max();
                 if (next > now) {
-                    progress?.Report(new ApplicationStatus { Source = Loc.Instance["LblSkyFlatSession"], Status = Label("LblSkyFlatWaiting", next.ToLocalTime()) });
+                    monitor?.Select(null);
+                    progress?.Report(new ApplicationStatus { Source = source, Status = Label("LblSkyFlatWaiting", next.ToLocalTime()) });
                     await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, (new[] { next, window.EndUtc }.Min() - now).TotalSeconds)), Clock, token);
                     continue;
                 }
@@ -278,6 +312,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                         .ThenBy(c => c.Filter?.Position == current ? 0 : 1).First()
                     : ready.First();
                 CheckEquipment(selected, pointing, token);
+
+                monitor?.Select(selected.Row.FilterId);
 
                 if (first && options.AutomaticPointing && options.UnparkBeforeSlew) {
                     using var preparation = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -299,10 +335,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 if (selected.Filter != null && selected.Filter.Position != current) {
                     var basis = !options.AutomaticOrder ? "LblSkyFlatListedOrder" : selected.Prediction != null ? "LblSkyFlatUrgency"
                         : selected.Filter.FilterType.HasValue ? "LblSkyFlatHistoryHint" : "LblSkyFlatProbe";
-                    progress?.Report(new ApplicationStatus {
-                        Source = Loc.Instance["LblSkyFlatSession"],
-                        Status = Label("LblSkyFlatSwitching", FilterName(selected.Row), Loc.Instance[basis])
-                    });
+                    string switching = Label("LblSkyFlatSwitching", FilterName(selected.Row), Loc.Instance[basis]);
+                    Logger.Info($"Sky flat session {run.Id}: {switching}");
+                    progress?.Report(new ApplicationStatus { Source = source, Status = switching });
                     var changed = await wheel.ChangeFilter(selected.Filter, token, progress);
                     if (changed?.Position != selected.Filter.Position) {
                         throw new SequenceEntityFailedException(Loc.Instance["LblSkyFlatFilterUnavailable"]);
@@ -331,13 +366,17 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     continue;
                 }
 
-                progress?.Report(new ApplicationStatus {
-                    Source = Loc.Instance["LblSkyFlatSession"],
-                    Status = Label("LblSkyFlatMetering", FilterName(selected.Row), exposure, selected.Row.Saved, selected.Row.Count),
-                    Progress = selected.Row.Saved,
-                    MaxProgress = selected.Row.Count,
-                    ProgressType = ApplicationStatus.StatusProgressType.ValueOfMaxValue
-                });
+                void ReportProgress(double seconds) {
+                    progress?.Report(new ApplicationStatus {
+                        Source = source,
+                        Status = Label("LblSkyFlatMetering", FilterName(selected.Row), seconds, selected.Row.Saved, selected.Row.Count),
+                        Progress = selected.Row.Saved,
+                        MaxProgress = selected.Row.Count,
+                        ProgressType = ApplicationStatus.StatusProgressType.ValueOfMaxValue
+                    });
+                }
+
+                ReportProgress(exposure);
 
                 var sequence = new CaptureSequence(exposure, CaptureSequence.ImageTypes.FLAT, selected.Filter,
                     new BinningMode(selected.Row.BinX, selected.Row.BinY), selected.Row.Count) {
@@ -350,6 +389,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 var frame = await SkyFlatFrame.Capture(preview, sequence, progress, token, targetName);
                 var bits = frame.Data.Properties.BitDepth;
                 if (!double.IsFinite(frame.Mean) || bits is < 1 or > 32 || frame.Mean < 0 || frame.Mean > Math.Pow(2, bits) - 1) {
+                    Logger.Error($"Sky flat session {run.Id}: invalid measurement for {FilterName(selected.Row)}, " +
+                        $"exposure={exposure} s, mean={frame.Mean} ADU, bit depth={bits}");
                     throw new SequenceEntityFailedException(Loc.Instance["LblSkyFlatInvalidMeasurement"]);
                 }
 
@@ -374,10 +415,20 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     actualExposure, selected.Minimum, selected.Maximum, selected.Row.Target, frame.Mean, bits, outcome, note,
                     selected.Wheel, options.AutomaticPointing, options.PointingAltitude, selected.Row.Tolerance);
 
+                var cloudChange = selected.CloudCheck.SuspectChangePercent(sample, selected.Prediction);
+                LogMeasurement(sample, selected.Row, cloudChange);
+
+                if (cloudChange.HasValue) {
+                    monitor?.Record(sample, cloudChange, null);
+                    await frame.Prepared;
+                    continue;
+                }
+
                 if (outcome == SkyFlatOutcome.Accepted) {
                     metadata?.Invoke(info);
                     await ((IConfirmedImageSave)saving).SaveAndWait(frame.Data, frame.Prepared, progress, token);
                     selected.CreditSavedFrame();
+                    ReportProgress(actualExposure);
                     dither = true;
                 } else {
                     await frame.Prepared;
@@ -386,15 +437,50 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 training.Record(sample);
                 selected.Measured(sample, Now);
                 selected.UpdatePrediction(training.Observations, run.Id);
+                monitor?.Record(sample, null, Estimate(selected));
                 overhead = Math.Max(0, (Now - now).TotalSeconds - exposure);
             }
 
+            token.ThrowIfCancellationRequested();
+            string reason;
             if (candidates.All(x => x.Row.Saved >= x.Row.Count)) {
-                reason = "LblSkyFlatComplete";
+                reason = Loc.Instance["LblSkyFlatComplete"];
+            } else if (candidates.All(x => x.Row.Saved >= x.Row.Count || x.Exhausted)) {
+                reason = Loc.Instance["LblSkyFlatExhausted"];
+            } else {
+                reason = WindowEndReason(options, Sun(window.EndUtc));
             }
 
-            token.ThrowIfCancellationRequested();
             return Summary(reason, candidates.Select(x => x.Row));
+        }
+
+        private static void LogMeasurement(SkyFlatObservation sample, SkyFlatFilter row, double? cloudChange) {
+            var target = HistogramMath.HistogramMeanAndCameraBitDepthToAdu(sample.Target, sample.BitDepth);
+            var low = HistogramMath.GetLowerToleranceAduFromAdu(target, sample.Tolerance);
+            var high = HistogramMath.GetUpperToleranceAduFromAdu(target, sample.Tolerance);
+            string decision = sample.Outcome == SkyFlatOutcome.Accepted ? "Accepted" : $"Rejected ({sample.Outcome})";
+            if (cloudChange.HasValue) {
+                decision = $"Rejected (possible cloud, brightness change {cloudChange:+0.0;-0.0;0}%, rechecking)";
+            }
+
+            Logger.Info($"Sky flat session {sample.SessionId}: filter={sample.FilterName}, frame={row.Saved + 1}/{row.Count}, " +
+                $"exposure={sample.Exposure:G8} s ({sample.Minimum:G8}–{sample.Maximum:G8} s), Sun altitude={sample.SolarAltitude:F3}°, " +
+                $"gain={sample.Gain}, offset={sample.Offset}, binning={sample.BinX}x{sample.BinY}, readout={sample.ReadoutMode}, " +
+                $"bit depth={sample.BitDepth}, mean={sample.Mean:F2} ADU, target={target:F2} ADU, " +
+                $"tolerance={sample.Tolerance:P1}, range=[{low:F2}, {high:F2}] ADU, {decision}");
+        }
+
+        private static string WindowEndReason(SkyFlatSessionOptions options, double endAltitude) {
+            if (options.Dawn && endAltitude >= options.UpperSunAltitude) {
+                return Label("LblSkyFlatUpperLimitReached", options.UpperSunAltitude);
+            }
+
+            if (!options.Dawn && endAltitude <= options.LowerSunAltitude) {
+                return Label("LblSkyFlatLowerLimitReached", options.LowerSunAltitude);
+            }
+
+            // At high latitudes the Sun can reverse direction before reaching the configured limit.
+            return Loc.Instance["LblSkyFlatWindowClosed"];
         }
 
         private SkyFlatCandidate MakeCandidate(SkyFlatFilter row, CameraInfo device, ObserverInfo site, SkyFlatSessionOptions options) {
@@ -423,8 +509,10 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
         internal static string FilterName(SkyFlatFilter row) => string.IsNullOrEmpty(row.Name) ? Loc.Instance["LblNoFilter"] : row.Name;
 
-        private static string Summary(string reason, IEnumerable<SkyFlatFilter> rows) =>
-            Loc.Instance[reason] + " — " + string.Join(", ", rows.Select(x => $"{FilterName(x)} {x.Saved}/{x.Count}"));
+        private static string Counts(IEnumerable<SkyFlatFilter> rows) =>
+            string.Join(", ", rows.Select(x => $"{FilterName(x)} {x.Saved}/{x.Count}"));
+
+        private static string Summary(string reason, IEnumerable<SkyFlatFilter> rows) => $"{reason} — {Counts(rows)}";
 
         internal IEnumerable<SkyFlatForecast> Forecast(SkyFlatSessionOptions options, IEnumerable<SkyFlatFilter> rows) {
             var site = Site(Profile);
@@ -446,36 +534,58 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 var candidate = MakeCandidate(row, device, site, options);
                 var matches = candidate.Matches(history).ToArray();
                 candidate.UpdatePrediction(matches, Guid.Empty);
-                var model = candidate.Prediction;
-                var limits = matches.Where(x => x.Minimum == candidate.Minimum && x.Maximum == candidate.Maximum && x.Tolerance == row.Tolerance).ToArray();
-                (string Text, DateTime? Utc) Edge(bool opening) {
-                    var bound = SkyFlatPrediction.ObservedEdge(limits, opening);
-                    var altitude = bound.HasValue ? (bound.Value.Low + bound.Value.High) / 2
-                        : model?.AltitudeAt(opening == options.Dawn ? candidate.Maximum : candidate.Minimum) ?? double.NaN;
-                    var time = window?.Crossing(altitude, Sun);
-                    if (!double.IsFinite(altitude)) {
-                        return (Loc.Instance["LblFlatDeviceUnknown"], null);
-                    }
+                yield return ForecastFor(candidate, matches, window, Sun, now, options.Dawn);
+            }
+        }
 
-                    var band = bound.HasValue ? $"{bound.Value.Low:F1}° … {bound.Value.High:F1}°" : $"{altitude:F1}°";
-                    return (time.HasValue ? $"{time.Value.ToLocalTime():t} ({band})" : band, time);
+        private static SkyFlatForecast ForecastFor(SkyFlatCandidate candidate, SkyFlatObservation[] matches,
+            TwilightFlatWindow window, Func<DateTime, double> sun, DateTime now, bool dawn) {
+            var row = candidate.Row;
+            var model = candidate.Prediction;
+            var limits = matches.Where(x => x.Minimum == candidate.Minimum && x.Maximum == candidate.Maximum && x.Tolerance == row.Tolerance).ToArray();
+
+            (string Text, DateTime? Utc, double? Altitude) Edge(bool opening) {
+                var bound = SkyFlatPrediction.ObservedEdge(limits, opening);
+                var altitude = bound.HasValue ? (bound.Value.Low + bound.Value.High) / 2
+                    : model?.AltitudeAt(opening == dawn ? candidate.Maximum : candidate.Minimum) ?? double.NaN;
+                if (!double.IsFinite(altitude)) {
+                    return (Loc.Instance["LblFlatDeviceUnknown"], null, null);
                 }
 
-                var opening = Edge(true);
-                var closing = Edge(false);
-                DateTime at = new[] { now, window?.StartUtc ?? now, opening.Utc ?? now }.Max();
-                yield return new SkyFlatForecast(row.FilterId, FilterName(row), opening.Text, closing.Text,
-                    model == null || window == null ? null : candidate.Exposure(Sun(at)),
-                    matches.Select(x => x.StartUtc.AddHours(site.Longitude / 15 - 12).Date).Distinct().Count(),
-                    matches.OrderByDescending(x => x.StartUtc).FirstOrDefault()?.Note,
-                    Loc.Instance[model != null ? "LblSkyFlatMeasured" : candidate.Filter?.FilterType != null ? "LblSkyFlatHistoryHint" : "LblFlatDeviceUnknown"],
-                    window, opening.Utc, closing.Utc);
+                var time = window?.Crossing(altitude, sun);
+                var band = bound.HasValue ? $"{bound.Value.Low:F1}° … {bound.Value.High:F1}°" : $"{altitude:F1}°";
+                return (time.HasValue ? $"{time.Value.ToLocalTime():t} ({band})" : band, time, altitude);
             }
+
+            var opening = Edge(true);
+            var closing = Edge(false);
+            DateTime at = new[] { now, window?.StartUtc ?? now, opening.Utc ?? now }.Max();
+            return new SkyFlatForecast(row.FilterId, FilterName(row), opening.Text, closing.Text,
+                model == null || window == null ? null : candidate.Exposure(sun(at)),
+                matches.Select(x => x.StartUtc.AddHours(candidate.Site.Longitude / 15 - 12).Date).Distinct().Count(),
+                matches.MaxBy(x => x.StartUtc)?.Note,
+                Loc.Instance[model != null ? "LblSkyFlatMeasured" : candidate.Filter?.FilterType != null ? "LblSkyFlatHistoryHint" : "LblFlatDeviceUnknown"],
+                window, opening.Utc, closing.Utc) {
+                OpeningAltitude = opening.Altitude,
+                ClosingAltitude = closing.Altitude
+            };
         }
     }
 
     public sealed record SkyFlatForecast(Guid FilterId, string Filter, string Opening, string Closing, double? Exposure, int Nights, string Note, string Basis,
-        TwilightFlatWindow Window, DateTime? OpeningUtc, DateTime? ClosingUtc);
+        TwilightFlatWindow Window, DateTime? OpeningUtc, DateTime? ClosingUtc) {
+        internal double? OpeningAltitude { get; init; }
+
+        internal double? ClosingAltitude { get; init; }
+    }
+
+    internal interface ISkyFlatMonitor {
+        void Start(TwilightFlatWindow window, Func<DateTime, double> sun, IReadOnlyList<SkyFlatForecast> forecasts);
+
+        void Select(Guid? filterId);
+
+        void Record(SkyFlatObservation sample, double? cloudChange, SkyFlatForecast forecast);
+    }
 
     public sealed class SkyFlatRun {
         // Retain parking across live retries only. Loading saved progress must never start motion.

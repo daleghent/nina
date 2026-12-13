@@ -1,0 +1,236 @@
+<UserControl
+    x:Class="NINA.View.SkyFlatMonitorView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:NINA.View"
+    xmlns:ns="clr-namespace:NINA.Core.Locale;assembly=NINA.Core"
+    xmlns:oxy="clr-namespace:OxyPlot.Wpf;assembly=OxyPlot.Contrib.Wpf"
+    xmlns:wpfbase="clr-namespace:NINA.WPF.Base.View;assembly=NINA.WPF.Base">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleIfTrue" />
+        <Style x:Key="HideWhenExpanded" TargetType="FrameworkElement">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked, ElementName=ExpandPreview}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <DockPanel Margin="8,0,0,0">
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,5">
+            <Button
+                Command="{Binding Sky.RefreshForecastCommand}"
+                IsEnabled="{Binding Sky.Monitor.IsForecast, FallbackValue=True}"
+                ToolTip="{ns:Loc LblSkyFlatForecastTip}">
+                <TextBlock Margin="8,4" Foreground="{StaticResource ButtonForegroundBrush}" Text="{ns:Loc LblSkyFlatForecast}" />
+            </Button>
+            <Button
+                Margin="5,0"
+                Command="{Binding Sky.ClearMonitorCommand}"
+                ToolTip="{ns:Loc LblSkyFlatClearMonitorTip}">
+                <TextBlock Margin="8,4" Foreground="{StaticResource ButtonForegroundBrush}" Text="{ns:Loc LblClear}" />
+            </Button>
+            <ToggleButton
+                x:Name="ExpandPreview"
+                Style="{StaticResource TB}">
+                <TextBlock Margin="8,4" Foreground="{StaticResource ButtonForegroundBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                            <Setter Property="Text" Value="{ns:Loc LblSkyFlatExpand}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsChecked, ElementName=ExpandPreview}" Value="True">
+                                    <Setter Property="Text" Value="{ns:Loc LblSkyFlatShowTimeline}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </ToggleButton>
+            <TextBlock
+                Margin="12,0,0,0"
+                VerticalAlignment="Center"
+                FontWeight="SemiBold"
+                Text="{Binding Sky.Monitor.Totals}" />
+        </WrapPanel>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Sky.Monitor.Timing}" TextWrapping="Wrap" />
+        <TextBlock
+            Margin="0,3,0,5"
+            DockPanel.Dock="Top"
+            TextWrapping="Wrap">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                    <Setter Property="Text" Value="{Binding Sky.Monitor.Status}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Sky.Monitor}" Value="{x:Null}">
+                            <Setter Property="Text" Value="{ns:Loc LblSkyFlatMonitorIntro}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                            <Setter Property="Text" Value="{ns:Loc LblPaused}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+        <TextBlock
+            Margin="0,4"
+            DockPanel.Dock="Bottom"
+            Text="{Binding Sky.Monitor.Latest}"
+            TextWrapping="Wrap" />
+        <Grid>
+            <wpfbase:ImageView
+                Image="{Binding ImagingVM.ImageControl.Image}"
+                Visibility="{Binding IsChecked, ElementName=ExpandPreview, Converter={StaticResource VisibleIfTrue}}" />
+            <Grid Style="{StaticResource HideWhenExpanded}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="3*" MinHeight="130" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="2*" MinHeight="120" />
+                </Grid.RowDefinitions>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Bottom" DataContext="{Binding Sky.Monitor}">
+                        <WrapPanel Margin="0,4">
+                            <Rectangle Width="16" Height="12" Fill="{StaticResource ButtonBackgroundSelectedBrush}" Opacity="0.25" />
+                            <TextBlock Margin="4,0,12,0" Text="{ns:Loc LblSkyFlatEstimatedWindow}" />
+                            <TextBlock Foreground="{StaticResource ButtonBackgroundSelectedBrush}" Text="┃" />
+                            <TextBlock Margin="4,0,12,0" Text="{ns:Loc LblSkyFlatSaved}" />
+                            <TextBlock Foreground="{StaticResource ButtonBackgroundSelectedBrush}" Text="///" />
+                            <TextBlock Margin="4,0,12,0" Text="{ns:Loc LblSkyFlatTimeNeeded}" />
+                            <TextBlock FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}" Text="×" />
+                            <TextBlock Margin="4,0" Text="{ns:Loc LblSkyFlatSkipped}" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding Selected.Range}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Projection}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
+                        <local:SkyFlatTimeline
+                            x:Name="Timeline"
+                            AutomationProperties.Name="{ns:Loc LblSkyFlatTimeline}"
+                            DataContext="{Binding Sky.Monitor}" />
+                    </ScrollViewer>
+                </DockPanel>
+                <GridSplitter
+                    Grid.Row="1"
+                    Height="5"
+                    Margin="0,4"
+                    HorizontalAlignment="Stretch"
+                    Background="{StaticResource BorderBrush}" />
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="5" />
+                        <ColumnDefinition Width="7*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Margin="0,0,4,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="3*" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <ToggleButton
+                            x:Name="Thumbnail"
+                            IsChecked="{Binding IsChecked, ElementName=ExpandPreview, Mode=TwoWay}"
+                            ToolTip="{ns:Loc LblSkyFlatExpand}">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border Background="{StaticResource BackgroundBrush}">
+                                        <Image Source="{Binding ImagingVM.ImageControl.Image}" Stretch="Uniform" />
+                                    </Border>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
+                        <local:HistogramView Grid.Row="1" DataContext="{Binding ImagingVM.ImgStatisticsVM.Statistics}" />
+                    </Grid>
+                    <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="{StaticResource BorderBrush}" />
+                    <DockPanel Grid.Column="2" Margin="6,0,0,0" DataContext="{Binding Sky.Monitor}">
+                        <WrapPanel DockPanel.Dock="Top">
+                            <ComboBox
+                                x:Name="HistoryFilter"
+                                MinWidth="85"
+                                MaxWidth="180"
+                                Margin="0,0,6,3"
+                                DisplayMemberPath="Name"
+                                ItemsSource="{Binding Tracks}"
+                                SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                ToolTip="{ns:Loc LblFilter}" />
+                            <ComboBox
+                                x:Name="HistoryMetric"
+                                MinWidth="110"
+                                Margin="0,0,0,3"
+                                SelectedIndex="{Binding Metric, Mode=TwoWay}">
+                                <ComboBoxItem Content="{ns:Loc LblSkyFlatMean}" />
+                                <ComboBoxItem Content="{ns:Loc LblExposureTime}" />
+                                <ComboBoxItem Content="{ns:Loc LblSkyFlatRate}" />
+                            </ComboBox>
+                        </WrapPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Plot.Summary}" TextWrapping="Wrap" />
+                        <oxy:Plot
+                            x:Name="HistoryPlot"
+                            Background="{StaticResource BackgroundBrush}"
+                            DataContext="{Binding Plot}"
+                            PlotAreaBackground="{StaticResource BackgroundBrush}"
+                            PlotAreaBorderColor="{Binding Color, Source={StaticResource BorderBrush}}">
+                            <oxy:Plot.Style>
+                                <Style TargetType="oxy:Plot">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Points.Length, FallbackValue=0}" Value="0">
+                                            <Setter Property="Visibility" Value="Hidden" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </oxy:Plot.Style>
+                            <oxy:Plot.Axes>
+                                <oxy:LinearAxis
+                                    IsPanEnabled="False"
+                                    IsZoomEnabled="False"
+                                    MajorGridlineColor="{Binding Color, Source={StaticResource BorderBrush}}"
+                                    MajorGridlineStyle="Solid"
+                                    Maximum="{Binding Maximum, FallbackValue=1}"
+                                    Minimum="{Binding Minimum, FallbackValue=0}"
+                                    Position="Left"
+                                    TextColor="{Binding Color, Source={StaticResource PrimaryBrush}}"
+                                    TicklineColor="{Binding Color, Source={StaticResource ButtonBackgroundSelectedBrush}}" />
+                                <oxy:LinearAxis
+                                    IsPanEnabled="False"
+                                    IsZoomEnabled="False"
+                                    MinimumMajorStep="1"
+                                    Position="Bottom"
+                                    TextColor="{Binding Color, Source={StaticResource PrimaryBrush}}"
+                                    TicklineColor="{Binding Color, Source={StaticResource ButtonBackgroundSelectedBrush}}"
+                                    Title="{ns:Loc LblSkyFlatAttempt}"
+                                    TitleColor="{Binding Color, Source={StaticResource PrimaryBrush}}" />
+                            </oxy:Plot.Axes>
+                            <oxy:Plot.Annotations>
+                                <oxy:RectangleAnnotation
+                                    Fill="{Binding Color, Source={StaticResource ButtonBackgroundSelectedBrush}, Converter={StaticResource SetAlphaToColorConverter}, ConverterParameter=45}"
+                                    Layer="BelowSeries"
+                                    MaximumY="{Binding High, FallbackValue=0}"
+                                    MinimumY="{Binding Low, FallbackValue=0}"
+                                    StrokeThickness="0" />
+                            </oxy:Plot.Annotations>
+                            <oxy:Plot.Series>
+                                <oxy:LineSeries
+                                    Color="{Binding Color, Source={StaticResource ButtonBackgroundSelectedBrush}}"
+                                    DataFieldX="Index"
+                                    DataFieldY="Value"
+                                    ItemsSource="{Binding Points}"
+                                    MarkerFill="{Binding Color, Source={StaticResource ButtonBackgroundSelectedBrush}}"
+                                    MarkerSize="3"
+                                    MarkerType="Circle"
+                                    TrackerFormatString="{}{Detail}" />
+                                <oxy:LineSeries
+                                    DataFieldX="Index"
+                                    DataFieldY="Value"
+                                    ItemsSource="{Binding Skipped}"
+                                    LineStyle="None"
+                                    MarkerSize="5"
+                                    MarkerStroke="{Binding Color, Source={StaticResource PrimaryBrush}}"
+                                    MarkerStrokeThickness="2"
+                                    MarkerType="Cross"
+                                    TrackerFormatString="{}{Detail}" />
+                            </oxy:Plot.Series>
+                        </oxy:Plot>
+                    </DockPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</UserControl>

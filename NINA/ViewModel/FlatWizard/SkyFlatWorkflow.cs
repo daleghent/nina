@@ -33,6 +33,10 @@ namespace NINA.ViewModel.FlatWizard {
         public partial string Result { get; private set; }
 
         [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(ClearMonitorCommand))]
+        public partial SkyFlatMonitor Monitor { get; private set; }
+
+        [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(WindowEstimate))]
         public partial IList<SkyFlatForecast> Forecast { get; private set; } = [];
 
@@ -60,6 +64,7 @@ namespace NINA.ViewModel.FlatWizard {
         }
 
         public void SetProfile(IFlatWizardSettings settings) {
+            Monitor = null;
             Forecast = [];
             SelectedForecast = null;
             Note = null;
@@ -106,13 +111,47 @@ namespace NINA.ViewModel.FlatWizard {
             Func<CancellationToken, Task> waitWhilePaused,
             CancellationToken token) {
             Result = null;
-            Result = await sessions.Run(SessionOptions(), rows, new SkyFlatRun(), targetName, Note,
-                data => data.Target.Name = targetName, progress, token, waitWhilePaused, preview);
-            if (rows.Any(row => row.Saved < row.Count)) {
-                Notification.ShowWarning(Result);
-            }
+            var monitor = new SkyFlatMonitor(sessions.Clock, rows);
+            Monitor = monitor;
+            try {
+                var result = await sessions.Run(SessionOptions(), rows, new SkyFlatRun(), targetName, Note,
+                    data => data.Target.Name = targetName, progress, token, waitWhilePaused, preview, monitor: monitor);
+                if (Monitor != monitor) {
+                    return;
+                }
 
-            RefreshForecast();
+                Result = result;
+                if (rows.Any(row => row.Saved < row.Count)) {
+                    Notification.ShowWarning(result);
+                }
+
+                RefreshForecast();
+            } catch (OperationCanceledException) {
+                if (Monitor == monitor) {
+                    Result = Loc.Instance["LblSkyFlatCancelled"];
+                }
+
+                throw;
+            } catch (Exception ex) {
+                if (Monitor == monitor) {
+                    Result = ex.Message;
+                }
+
+                throw;
+            } finally {
+                monitor.Stop(Result);
+                ClearMonitorCommand.NotifyCanExecuteChanged();
+            }
+        }
+
+        private bool CanClearMonitor() => Monitor is { Running: false };
+
+        [RelayCommand(CanExecute = nameof(CanClearMonitor))]
+        private void ClearMonitor() {
+            if (CanClearMonitor()) {
+                Monitor = null;
+                Result = null;
+            }
         }
 
         [RelayCommand]
@@ -123,7 +162,18 @@ namespace NINA.ViewModel.FlatWizard {
             }
 
             try {
-                Forecast = sessions.Forecast(SessionOptions(), getForecastRows()).ToList();
+                var rows = getForecastRows();
+                Forecast = sessions.Forecast(SessionOptions(), rows).ToList();
+                if (Monitor == null || Monitor.IsForecast) {
+                    Monitor = null;
+                    if (Forecast.FirstOrDefault()?.Window != null) {
+                        var site = SkyFlatSessionController.Site(sessions.Profile);
+                        var eligible = rows.Where(r => Forecast.Any(f => f.FilterId == r.FilterId)).ToList();
+                        var monitor = new SkyFlatMonitor(sessions.Clock, eligible) { IsForecast = true };
+                        monitor.Start(Forecast[0].Window, t => sessions.Altitude(t, site), Forecast.ToArray());
+                        Monitor = monitor;
+                    }
+                }
             } catch (Exception ex) {
                 Logger.Error(ex);
                 Notification.ShowError(ex.Message);

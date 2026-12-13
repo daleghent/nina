@@ -5,6 +5,7 @@ using System.Xml.Linq;
 using NINA.Astrometry;
 using NINA.Core.Enum;
 using NINA.Core.Interfaces;
+using NINA.Core.Locale;
 using NINA.Core.Model;
 using NINA.Core.Model.Equipment;
 using NINA.Core.Utility;
@@ -22,6 +23,7 @@ using NINA.Image.Interfaces;
 using NINA.Profile;
 using NINA.Profile.Interfaces;
 using NINA.Sequencer.SequenceItem.FlatDevice;
+using NINA.ViewModel.FlatWizard;
 using NINA.WPF.Base.Interfaces.Mediator;
 using NUnit.Framework;
 using System;
@@ -107,7 +109,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 telescope.Object, dome.Object, follower.Object, guider.Object, safety) {
                 ConfirmOpenShutter = confirmOpenShutter.Object,
                 Clock = clock,
-                Altitude = (time, _) => -5 + (options.Dawn ? 30 : -30) * Math.Sin((time - Anchor).TotalHours * Math.PI / 12)
+                Altitude = (time, _) => 5 + (options.Dawn ? 30 : -30) * Math.Sin((time - Anchor).TotalHours * Math.PI / 12)
             };
         }
 
@@ -142,6 +144,187 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
 
         private void VerifyPark(Times times) {
             telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), times);
+        }
+
+        [TestCase("complete")]
+        [TestCase("cancel")]
+        [TestCase("error")]
+        public async Task SessionClearsItsOwnProgressOnEveryExit(string exit) {
+            using var cancel = new CancellationTokenSource();
+            var messages = new List<ApplicationStatus>();
+            var progress = new Mock<IProgress<ApplicationStatus>>();
+            progress.Setup(p => p.Report(It.IsAny<ApplicationStatus>())).Callback<ApplicationStatus>(messages.Add);
+            var item = new TwilightSkyFlatSession(controller);
+            item.Filters.Add(new SkyFlatFilter { Count = 1 });
+            mean = _ => {
+                if (exit == "cancel") {
+                    cancel.Cancel();
+                }
+
+                return exit == "error" ? double.NaN : 32768;
+            };
+
+            Func<Task> execute = () => item.Execute(progress.Object, cancel.Token);
+            if (exit == "cancel") {
+                await execute.Should().ThrowAsync<OperationCanceledException>();
+            } else if (exit == "error") {
+                await execute.Should().ThrowAsync<SequenceEntityFailedException>();
+            } else {
+                await execute();
+                item.Result.Should().Contain("1/1");
+            }
+
+            var session = messages.Where(m => m.Source == Loc.Instance["LblSkyFlatSession"]).ToArray();
+            session.First().Status.Should().NotBeNullOrEmpty();
+            if (exit == "complete") {
+                session[^2].Progress.Should().Be(1);
+            }
+
+            session.Last().Status.Should().BeNullOrEmpty();
+            session.Last().Progress.Should().Be(-1);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task DitherIsOptionalAndOnlyFollowsSavedFrames(bool enabled) {
+            mount.Connected = true;
+            mount.CanPulseGuide = true;
+            telescope.Setup(t => t.RegisterConsumer(It.IsAny<ITelescopeConsumer>()))
+                .Callback<ITelescopeConsumer>(consumer => consumer.UpdateDeviceInfo(mount));
+            profile.GuiderSettings.DitherRAOnly = true;
+            profile.GuiderSettings.SettleTime = 0;
+            profile.CameraSettings.PixelSize = 3.76;
+            profile.TelescopeSettings.FocalLength = 2000;
+            options.Dither = enabled;
+            mean = _ => captured.Count == 1 ? 16384 : 32768;
+
+            await Run([new SkyFlatFilter { Minimum = 1, Count = 2 }]);
+
+            captured.Should().HaveCount(3);
+            telescope.Verify(t => t.PulseGuide(It.IsAny<GuideDirections>(), It.IsAny<int>()), Times.Exactly(enabled ? 1 : 0));
+        }
+
+        [TestCase(30000, 35500)]
+        [TestCase(35500, 30000)]
+        public async Task SuspectInBandFrameIsRecheckedWithoutSavingOrTraining(double baseline, double cloud) {
+            var row = new SkyFlatFilter { Minimum = 1, Maximum = 1, Count = 2 };
+            mean = _ => captured.Count == 2 ? cloud : baseline;
+
+            var display = new SkyFlatMonitor(clock, [row]);
+            await controller.Run(options, [row], new(), "test", null, null, null, CancellationToken.None, monitor: display);
+
+            captured.Should().HaveCount(3);
+            row.Saved.Should().Be(2);
+            display.Selected.Saved.Should().Be(2);
+            display.Selected.Attempts.Select(x => x.Saved).Should().Equal(true, false, true);
+            display.Selected.Attempts[1].CloudChange.Should().NotBeNull();
+            display.Plot.Points.Select(x => x.Value).Should().Equal(baseline, cloud, baseline);
+            display.Plot.Skipped.Single().Index.Should().Be(2);
+            History.Observations.Select(x => x.Mean).Should().Equal(baseline, baseline);
+            saves.Verify(s => s.SaveAndWait(It.IsAny<IImageData>(), It.IsAny<Task<IRenderedImage>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        }
+
+        [TestCase(15, 3)]
+        [TestCase(0, 2)]
+        public async Task StableChangeNeedsOnlyOneConfirmationUnlessDetectionIsDisabled(int threshold, int exposures) {
+            options.CloudThresholdPercent = threshold;
+            mean = _ => captured.Count == 1 ? 30000 : 35500;
+
+            await Run([new SkyFlatFilter { Minimum = 1, Maximum = 1, Count = 2 }]);
+
+            captured.Should().HaveCount(exposures);
+            History.Observations.Select(x => x.Mean).Should().Equal(30000, 35500);
+        }
+
+        [Test]
+        public async Task CloudThresholdIsStrictAndUnstableReadingsStillNeedConfirmation() {
+            await Run([new SkyFlatFilter { Minimum = 1, Count = 1 }]);
+            var first = History.Observations.Single() with { Mean = 30000 };
+            var check = new SkyFlatCloudCheck(15);
+            check.SuspectChangePercent(first, null).Should().BeNull();
+
+            var edge = first with { StartUtc = first.StartUtc.AddSeconds(1), Mean = 34500 };
+            check.SuspectChangePercent(edge, null).Should().BeNull();
+            var dip = edge with { StartUtc = edge.StartUtc.AddSeconds(45), Mean = 20000 };
+            check.SuspectChangePercent(dip, null).Should().BeLessThan(-15);
+            var jump = dip with { StartUtc = dip.StartUtc.AddSeconds(25), Mean = 28000 };
+            check.SuspectChangePercent(jump, null).Should().BeGreaterThan(15);
+            var stable = jump with { StartUtc = jump.StartUtc.AddSeconds(5) };
+            check.SuspectChangePercent(stable, null).Should().BeNull();
+        }
+
+        [Test]
+        public async Task CloudCheckAccountsForExposureAndSolarTrendAndForgetsStaleReadings() {
+            await Run([new SkyFlatFilter { Minimum = 1, Count = 1 }]);
+            var first = History.Observations.Single();
+            var check = new SkyFlatCloudCheck(15);
+            // pyobs §3.3.2, clear filter, 1x1. The fitted log exposure slope is -1.22421 per degree.
+            var fit = new SkyFlatPrediction(first.SolarAltitude, first.Exposure, -1.22421);
+            check.SuspectChangePercent(first, fit).Should().BeNull();
+            var next = first with {
+                StartUtc = first.StartUtc.AddSeconds(30),
+                SolarAltitude = first.SolarAltitude - 0.15,
+                Exposure = 1.5,
+                Mean = first.Mean * 1.5 * Math.Exp(-1.22421 * 0.15)
+            };
+            check.SuspectChangePercent(next, fit).Should().BeNull();
+
+            var later = next with { StartUtc = next.StartUtc.AddMinutes(2), Mean = 12000 };
+            check.SuspectChangePercent(later, fit).Should().BeNull();
+            var changedGain = later with { StartUtc = later.StartUtc.AddSeconds(1), Gain = 100, Mean = 32000 };
+            check.SuspectChangePercent(changedGain, fit).Should().BeNull();
+        }
+
+        [TestCase(-1)]
+        [TestCase(101)]
+        [TestCase(double.NaN)]
+        public void InvalidCloudThresholdFailsPreflight(double threshold) {
+            options.CloudThresholdPercent = threshold;
+            controller.Validate(options, [new SkyFlatFilter()]).Should().Be(Loc.Instance["LblSkyFlatInvalidCloudThreshold"]);
+        }
+
+        [Test, NonParallelizable, SetCulture("en-US")]
+        public async Task LogIncludesFrameDecisionsAndTheReturnedSummaryEvenAtTheDawnLimit() {
+            // Initialize NINA's static logger before temporarily routing Serilog to memory.
+            _ = Logger.IsEnabled(LogLevelEnum.INFO);
+            var original = Serilog.Log.Logger;
+            var sink = new Mock<Serilog.Core.ILogEventSink>();
+            var messages = new List<string>();
+            sink.Setup(s => s.Emit(It.IsAny<Serilog.Events.LogEvent>()))
+                .Callback<Serilog.Events.LogEvent>(e => messages.Add(e.RenderMessage()));
+            using var log = new Serilog.LoggerConfiguration().WriteTo.Sink(sink.Object).CreateLogger();
+            Serilog.Log.Logger = log;
+            try {
+                var row = AddFilter("Blue", FilterType.Broadband);
+                row.Minimum = row.Maximum = 1;
+                row.Count = 2;
+                mean = _ => captured.Count switch {
+                    1 => 28000,
+                    2 => 30000,
+                    3 => 35500,
+                    _ => 31000
+                };
+
+                var complete = await Run([row]);
+                messages.Should().ContainSingle(m => m.Contains(complete));
+                messages.Should().Contain(m => m.Contains("mean=28000.00 ADU") && m.Contains("TooDim"));
+                messages.Should().Contain(m => m.Contains("mean=35500.00 ADU") && m.Contains("possible cloud"));
+                messages.Should().Contain(m => m.Contains("filter=Blue") && m.Contains("mean=31000.00 ADU")
+                    && m.Contains("target=32768.00 ADU") && m.Contains("[29491.20, 36044.80] ADU") && m.Contains("Accepted"));
+
+                options.Dawn = true;
+                row.Saved = 0;
+                var partial = await controller.Run(options, [row], new(), "test", null, null, null, CancellationToken.None, _ => {
+                    clock.Utc = Anchor.AddHours(2);
+                    return Task.CompletedTask;
+                });
+
+                partial.Should().Contain("15°").And.Contain("Blue 0/2");
+                messages.Should().ContainSingle(m => m.Contains(partial));
+            } finally {
+                Serilog.Log.Logger = original;
+            }
         }
 
         [Test]
@@ -319,6 +502,79 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         }
 
         [Test]
+        public async Task MonitorIncludesOutOfToleranceProbesAndFreezesAtCancellation() {
+            var row = new SkyFlatFilter { Minimum = 1, Maximum = 10, Count = 4 };
+            var display = new SkyFlatMonitor(clock, [row]);
+            using var cancel = new CancellationTokenSource();
+            options.CloudThresholdPercent = 0;
+            mean = _ => captured.Count == 1 ? 16384 : 32768;
+            Task BeforeNextFrame(CancellationToken token) {
+                if (row.Saved == 2) {
+                    cancel.Cancel();
+                    token.ThrowIfCancellationRequested();
+                }
+
+                return Task.CompletedTask;
+            }
+
+            Func<Task> run = () => controller.Run(options, [row], new(), "test", null, null, null,
+                cancel.Token, BeforeNextFrame, monitor: display);
+            await run.Should().ThrowAsync<OperationCanceledException>();
+            display.Selected.Saved.Should().Be(2);
+            display.Selected.Attempts.Should().HaveCount(3);
+            display.Plot.Skipped.Single().Index.Should().Be(1);
+            display.Selected.Attempts[0].Decision.Should().Be(Loc.Instance["LblSkyFlatTooDim"]);
+            var end = display.FinishUtc;
+            end.Should().BeAfter(clock.Utc);
+            clock.Utc = clock.Utc.AddSeconds(1);
+            display.Tick();
+            display.FinishUtc.Should().Be(end);
+            display.Stop(Loc.Instance["LblSkyFlatCancelled"]);
+            display.Projection.Should().BeNull();
+            display.Active.Should().BeNull();
+            display.Plot.Points.Should().HaveCount(3);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void MonitorPairsEveryTickWithTheSolarPositionAndClipsOnlyKnownWindows(bool dawn) {
+            options.Dawn = dawn;
+            var first = AddFilter("L", FilterType.Luminance);
+            var other = AddFilter("Ha", FilterType.Narrowband);
+            var rows = new[] { first, other };
+            var display = new SkyFlatMonitor(clock, rows);
+            var site = SkyFlatSessionController.Site(profile);
+            double Sun(DateTime utc) => controller.Altitude(utc, site);
+
+            clock.Utc = Anchor.AddHours(-2);
+            var forecasts = controller.Forecast(options, rows).ToArray();
+            var window = forecasts[0].Window;
+            clock.Utc = Anchor;
+            forecasts[0] = forecasts[0] with {
+                OpeningAltitude = dawn ? -5 : 25,
+                ClosingAltitude = dawn ? 25 : -5
+            };
+            display.Start(window, Sun, forecasts);
+            display.Tracks[0].Opening.Should().Be(window.StartUtc);
+            display.Tracks[0].Closing.Should().Be(window.EndUtc);
+            display.Tracks[1].Opening.Should().BeNull();
+            display.Tracks[1].Closing.Should().BeNull();
+            var ticks = display.Ticks(6).ToList();
+            ticks.Should().HaveCount(7);
+            ticks.First().Utc.Should().Be(window.StartUtc);
+            ticks.Last().Utc.Should().Be(window.EndUtc);
+            for (int i = 0; i < ticks.Count; i++) {
+                var tick = ticks[i];
+                display.Fraction(tick.Utc).Should().BeApproximately(i / 6.0, 1e-8);
+                tick.Altitude.Should().BeApproximately(Sun(tick.Utc), 1e-8);
+            }
+
+            // The synthetic Sun is sinusoidal. Linear interpolation would give a different midpoint.
+            ticks[3].Altitude.Should().NotBeApproximately((ticks[0].Altitude + ticks[6].Altitude) / 2, 1e-6);
+            display.CurrentAltitude.Should().BeApproximately(Sun(clock.Utc), 1e-8);
+        }
+
+        [Test]
         public async Task DelayedSaveFailurePreservesOutstandingQuotaOnRetry() {
             var row = new SkyFlatFilter { Count = 2 };
             var run = new SkyFlatRun();
@@ -331,13 +587,16 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                     return write.Task;
                 }).Returns(Task.CompletedTask);
 
-            var session = Run([row], run);
+            var display = new SkyFlatMonitor(clock, [row]);
+            var session = controller.Run(options, [row], run, "test", null, null, null, CancellationToken.None, monitor: display);
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             row.Saved.Should().Be(1);
+            display.Selected.Saved.Should().Be(1);
             session.IsCompleted.Should().BeFalse();
             write.SetException(new IOException("disk unavailable"));
             Func<Task> finish = () => session;
             await finish.Should().ThrowAsync<IOException>();
+            display.Selected.Saved.Should().Be(1);
             History.Observations.Should().ContainSingle();
             await Run([row], run);
             row.Saved.Should().Be(2);
@@ -715,12 +974,19 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             History.UnparkBeforeSlew = true;
             History.OfferToOpenShutter = true;
             History.ParkAfterSession = true;
+            History.LowerSunAltitude = -12;
+            History.UpperSunAltitude = 0;
+            History.Dither = true;
+            History.CloudThresholdPercent = 0;
             var restored = RoundTrip((FlatWizardSettings)profile.FlatWizardSettings);
             restored.SkyFlats.UnparkBeforeSlew.Should().BeTrue();
             restored.SkyFlats.OfferToOpenShutter.Should().BeTrue();
             restored.SkyFlats.ParkAfterSession.Should().BeTrue();
             restored.SkyFlats.Observations.Should().Equal(History.Observations);
             restored.SkyFlats.LowerSunAltitude.Should().Be(-12);
+            restored.SkyFlats.UpperSunAltitude.Should().Be(0);
+            restored.SkyFlats.CloudThresholdPercent.Should().Be(0);
+            restored.SkyFlats.Dither.Should().BeTrue();
             var f = RoundTrip(profile.FilterWheelSettings.FilterWheelFilters.Single());
             f.Name = "new name";
             f.SkyFlatId.Should().Be(row.FilterId);
@@ -746,7 +1012,11 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             item.Options.UnparkBeforeSlew = true;
             item.Options.OfferToOpenShutter = true;
             item.Options.ParkAfterSession = true;
+            item.Options.CloudThresholdPercent = 12;
+            item.Options.Dither = true;
             var clone = (TwilightSkyFlatSession)item.Clone();
+            clone.Options.CloudThresholdPercent.Should().Be(12);
+            clone.Options.Dither.Should().BeTrue();
             clone.Options.Dawn.Should().BeTrue();
             clone.Options.UnparkBeforeSlew.Should().BeTrue();
             clone.Options.OfferToOpenShutter.Should().BeTrue();
@@ -757,6 +1027,39 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             item.ResetProgress();
             item.Options.ParkAfterSession.Should().BeTrue();
             item.Filters[0].Saved.Should().Be(0);
+        }
+
+        [Test, NonParallelizable]
+        public async Task CancellingWhilePausedLeavesTheWizardReadyForAnotherRun() {
+            var directory = Directory.CreateTempSubdirectory();
+            try {
+                profile.ImageFileSettings.FilePath = directory.FullName;
+                profile.FlatWizardSettings.FlatCount = 1;
+                mount.Connected = true;
+                mount.CanSlewAltAz = true;
+                telescope.Setup(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(true);
+                using var wizard = FlatWizardTestFactory.Create(profiles.Object, mount: telescope.Object,
+                    preview: imaging.Object, skySessions: controller);
+                wizard.FlatWizardMode = FlatWizardMode.SKYFLAT;
+                wizard.PauseFlatExposureSequenceCommand.Execute(null);
+                var run = wizard.StartFlatSequenceCommand.ExecuteAsync(null);
+                run.IsCompleted.Should().BeFalse();
+                wizard.CancelFlatExposureSequenceCommand.Execute(null);
+                await run.WaitAsync(TimeSpan.FromSeconds(5));
+
+                wizard.IsPaused.Should().BeFalse();
+                captured.Should().BeEmpty();
+                var cancelled = wizard.Sky.Monitor;
+                cancelled.Running.Should().BeFalse();
+                cancelled.Status.Should().Be(Loc.Instance["LblSkyFlatCancelled"]);
+                await wizard.StartFlatSequenceCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+                wizard.Sky.Monitor.Should().NotBeSameAs(cancelled);
+                wizard.Sky.Monitor.Selected.Saved.Should().Be(1);
+                wizard.Sky.Result.Should().Contain("1/1");
+            } finally {
+                directory.Delete(true);
+            }
         }
 
         [Test, NonParallelizable]
@@ -850,6 +1153,17 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 wizard.Sky.Result.Should().Contain("1/1");
                 VerifyPark(Times.Once());
                 wizard.Sky.Forecast.Should().HaveCount(2).And.OnlyContain(row => row.Nights == 1);
+                var display = wizard.Sky.Monitor;
+                display.Tracks.Should().HaveCount(2).And.OnlyContain(track => track.Saved == 1);
+                display.Running.Should().BeFalse();
+                display.Status.Should().Be(wizard.Sky.Result);
+                wizard.Sky.ClearMonitorCommand.Execute(null);
+                wizard.Sky.Monitor.Should().BeNull();
+                History.Observations.Should().HaveCount(2);
+                wizard.Sky.RefreshForecastCommand.Execute(null);
+                wizard.Sky.Monitor.IsForecast.Should().BeTrue();
+                wizard.Sky.SetProfile(null);
+                wizard.Sky.Monitor.Should().BeNull();
                 History.AutomaticPointing.Should().BeFalse();
                 panel.Invocations.Select(x => x.Method.Name).Should().OnlyContain(x => x == "RegisterConsumer");
 
@@ -891,7 +1205,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         public async Task WindowEdgeRequiresTwoLimitReadingsAndAnAcceptedFlat() {
             var row = new SkyFlatFilter { Count = 1 };
             await Run([row]);
-            var flat = History.Observations.Single();
+            var flat = History.Observations.Single() with { SolarAltitude = -5 };
             var limit = flat with { StartUtc = Anchor.AddMinutes(1), SolarAltitude = -6, Outcome = SkyFlatOutcome.TooDim, Exposure = flat.Maximum };
             var repeat = limit with { StartUtc = Anchor.AddMinutes(2), SolarAltitude = -7 };
             SkyFlatPrediction.ObservedEdge([flat, limit], false).Should().BeNull();
@@ -920,6 +1234,10 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             original.Options.UnparkBeforeSlew = true;
             original.Options.OfferToOpenShutter = true;
             original.Options.ParkAfterSession = true;
+            original.Options.LowerSunAltitude = -12;
+            original.Options.UpperSunAltitude = 10;
+            original.Options.CloudThresholdPercent = 25;
+            original.Options.Dither = true;
             original.RunProgress.ParkPending = true;
             original.RunProgress.Window = new TwilightFlatWindow(Anchor, Anchor.AddMinutes(30), true);
             var restored = new TwilightSkyFlatSession(controller);
@@ -931,6 +1249,10 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             restored.Options.UnparkBeforeSlew.Should().BeTrue();
             restored.Options.OfferToOpenShutter.Should().BeTrue();
             restored.Options.ParkAfterSession.Should().BeTrue();
+            restored.Options.LowerSunAltitude.Should().Be(-12);
+            restored.Options.UpperSunAltitude.Should().Be(10);
+            restored.Options.CloudThresholdPercent.Should().Be(25);
+            restored.Options.Dither.Should().BeTrue();
             restored.RunProgress.ParkPending.Should().BeFalse();
             restored.RunProgress.Id.Should().Be(original.RunProgress.Id);
             restored.RunProgress.Window.Should().Be(original.RunProgress.Window);
@@ -950,6 +1272,14 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             }
 
             var settings = LoadLegacy((FlatWizardSettings)profile.FlatWizardSettings, "SkyFlats").SkyFlats;
+            settings.LowerSunAltitude.Should().Be(0);
+            settings.UpperSunAltitude.Should().Be(15);
+            settings.Dither.Should().BeFalse();
+            settings.CloudThresholdPercent.Should().Be(15);
+            var missing = LoadLegacy(History, "UpperSunAltitude", "LowerSunAltitude", "CloudThresholdPercent");
+            missing.LowerSunAltitude.Should().Be(0);
+            missing.UpperSunAltitude.Should().Be(15);
+            missing.CloudThresholdPercent.Should().Be(15);
             settings.AutomaticOrder.Should().BeFalse();
             settings.AutomaticPointing.Should().BeFalse();
             settings.UnparkBeforeSlew.Should().BeFalse();
@@ -961,14 +1291,16 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             filter.FilterType.Should().BeNull();
         }
 
-        [Test]
-        public async Task PauseCrossingTheSolarLimitCannotOpenAnotherShutter() {
+        [TestCase(true, "LblSkyFlatUpperLimitReached", 15)]
+        [TestCase(false, "LblSkyFlatLowerLimitReached", 0)]
+        public async Task PauseCrossingTheSolarLimitCannotOpenAnotherShutter(bool dawn, string label, double limit) {
+            options.Dawn = dawn;
             var row = new SkyFlatFilter { Count = 1 };
             var result = await controller.Run(options, [row], new(), "test", string.Empty, null, null, CancellationToken.None, _ => {
                 clock.Utc = Anchor.AddHours(8);
                 return Task.CompletedTask;
             });
-            result.Should().Contain("0/1");
+            result.Should().StartWith(SkyFlatSessionController.Label(label, limit)).And.Contain("0/1");
             captured.Should().BeEmpty();
         }
 

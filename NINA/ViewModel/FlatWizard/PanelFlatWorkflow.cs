@@ -94,10 +94,10 @@ namespace NINA.ViewModel.FlatWizard {
                 } catch (OperationCanceledException) {
                     throw;
                 } catch (Exception ex) {
-                    Logger.Error(ex);
                     var message = string.IsNullOrEmpty(row.Filter?.Name)
                         ? string.Format(Loc.Instance["LblFlatWizardFailed"], ex.Message)
                         : string.Format(Loc.Instance["LblFlatWizardFailedForFilter"], row.Filter.Name, ex.Message);
+                    Logger.Error(message, ex);
                     Notification.ShowError(message);
                 }
 

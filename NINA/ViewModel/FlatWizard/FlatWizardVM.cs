@@ -57,6 +57,7 @@ namespace NINA.ViewModel.FlatWizard {
         private readonly ICameraMediator cameraMediator;
         private readonly ITelescopeMediator telescopeMediator;
         private readonly IProgress<ApplicationStatus> progress;
+        private readonly PauseTokenSource pauseTokenSource = new();
         private IFilterWheelSettings watchedWheelSettings;
         private ObserveAllCollection<FilterInfo> watchedFilterList;
 
@@ -76,8 +77,6 @@ namespace NINA.ViewModel.FlatWizard {
             Title = Loc.Instance["LblFlatWizard"];
             ImageGeometry = imageGeometryProvider.GetImageGeometry("FlatWizardSVG");
 
-            var pauseTokenSource = new PauseTokenSource();
-
             progress = new Progress<ApplicationStatus>(p => Status = p);
             Sky = new SkyFlatWorkflow(skyFlatSessions, preview,
                 () => GetSkyRows(MultiFilterTab == 0 ? [SingleFlatWizardFilterSettings] : Filters), StartConditionsChanged);
@@ -91,8 +90,8 @@ namespace NINA.ViewModel.FlatWizard {
             SlewToZenithCommand = new AsyncCommand<bool>(() => panel.SlewToZenith(AltitudeSite, CancellationToken.None), (object o) => telescopeInfo.Connected);
 
             CancelFlatExposureSequenceCommand = new RelayCommand(CancelFindExposureTime);
-            PauseFlatExposureSequenceCommand = new RelayCommand(obj => { IsPaused = true; pauseTokenSource.IsPaused = IsPaused; });
-            ResumeFlatExposureSequenceCommand = new RelayCommand(obj => { IsPaused = false; pauseTokenSource.IsPaused = IsPaused; });
+            PauseFlatExposureSequenceCommand = new RelayCommand(obj => IsPaused = true);
+            ResumeFlatExposureSequenceCommand = new RelayCommand(obj => IsPaused = false);
 
             FlatCount = profileService.ActiveProfile.FlatWizardSettings.FlatCount;
             DarkFlatCount = profileService.ActiveProfile.FlatWizardSettings.DarkFlatCount;
@@ -330,14 +329,12 @@ namespace NINA.ViewModel.FlatWizard {
             }
         }
 
-        private bool isPaused;
+        [ObservableProperty]
+        public partial bool IsPaused { get; set; }
 
-        public bool IsPaused {
-            get => isPaused;
-            set {
-                isPaused = value;
-                RaisePropertyChanged();
-            }
+        partial void OnIsPausedChanged(bool value) {
+            pauseTokenSource.IsPaused = value;
+            Sky.Monitor?.ResetCadence();
         }
 
         private int mode;
@@ -530,12 +527,14 @@ namespace NINA.ViewModel.FlatWizard {
                     !CalibrationFilter.IsOpaque(wheelSettings, row.Filter ?? CurrentWheelFilter)).ToList();
 
                 if (eligibleFilters.Count == 0) {
+                    Logger.Warning(Loc.Instance["LblNoEligibleFlatFilter"]);
                     Notification.ShowWarning(Loc.Instance["LblNoEligibleFlatFilter"]);
                     return false;
                 }
 
                 var skyRows = FlatWizardMode == FlatWizardMode.SKYFLAT ? GetSkyRows(eligibleFilters) : null;
                 if (skyRows?.Count == 0) {
+                    Logger.Warning(Loc.Instance["LblFlatWizardSelectFilter"]);
                     Notification.ShowWarning(Loc.Instance["LblFlatWizardSelectFilter"]);
                     return false;
                 }
@@ -563,6 +562,7 @@ namespace NINA.ViewModel.FlatWizard {
                 Notification.ShowError(ex.Message);
                 return false;
             } finally {
+                IsPaused = false;
                 imagingVM.DestroyImage();
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
@@ -629,6 +629,7 @@ namespace NINA.ViewModel.FlatWizard {
 
         public bool HasWritePermission(string dir) {
             if (!Directory.Exists(dir)) {
+                Logger.Error(Loc.Instance["LblDirectoryNotFound"]);
                 Notification.ShowError(Loc.Instance["LblDirectoryNotFound"]);
                 return false;
             }
@@ -638,7 +639,8 @@ namespace NINA.ViewModel.FlatWizard {
                     FileOptions.DeleteOnClose)) {
                 }
                 return true;
-            } catch (UnauthorizedAccessException) {
+            } catch (UnauthorizedAccessException ex) {
+                Logger.Error(Loc.Instance["LblDirectoryNotWritable"], ex);
                 Notification.ShowError(Loc.Instance["LblDirectoryNotWritable"]);
                 return false;
             }

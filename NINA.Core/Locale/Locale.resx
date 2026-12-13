@@ -8430,6 +8430,93 @@ This is useful when a built-in trigger has the timing you need, but you want cus
   <data name="LblFLIFlatFlood" xml:space="preserve">
     <value>Flood for flat frames</value>
   </data>
+  <data name="LblSkyFlatRate" xml:space="preserve">
+    <value>ADU/s</value>
+  </data>
+  <data name="LblSkyFlatMonitorIntro" xml:space="preserve">
+    <value>Select filters and estimate their twilight windows, or start a sky flat session.</value>
+  </data>
+  <data name="LblSkyFlatClearMonitorTip" xml:space="preserve">
+    <value>Clear the displayed session history. Retain the filter training data.</value>
+  </data>
+  <data name="LblSkyFlatExpand" xml:space="preserve">
+    <value>Enlarge preview</value>
+  </data>
+  <data name="LblSkyFlatShowTimeline" xml:space="preserve">
+    <value>Show timeline</value>
+  </data>
+  <data name="LblSkyFlatNoAttempts" xml:space="preserve">
+    <value>No measurements for this filter yet</value>
+  </data>
+  <data name="LblSkyFlatTimeline" xml:space="preserve">
+    <value>Filter windows by local time and Sun elevation</value>
+  </data>
+  <data name="LblSkyFlatEstimatedWindow" xml:space="preserve">
+    <value>Estimated window</value>
+  </data>
+  <data name="LblSkyFlatTimeNeeded" xml:space="preserve">
+    <value>Time needed</value>
+  </data>
+  <data name="LblSkyFlatSkipped" xml:space="preserve">
+    <value>Skipped</value>
+  </data>
+  <data name="LblSkyFlatMean" xml:space="preserve">
+    <value>Mean ADU</value>
+  </data>
+  <data name="LblSkyFlatAttempt" xml:space="preserve">
+    <value>Attempt</value>
+  </data>
+  <data name="LblSkyFlatSun" xml:space="preserve">
+    <value>Sun</value>
+  </data>
+  <data name="LblSkyFlatAwaitingFrame" xml:space="preserve">
+    <value>Waiting for the next measurement</value>
+  </data>
+  <data name="LblSkyFlatAcquiring" xml:space="preserve">
+    <value>Capturing {0}</value>
+  </data>
+  <data name="LblSkyFlatRecheck" xml:space="preserve">
+    <value>Possible cloud ({0:+0.0;-0.0;0}%). Recheck</value>
+  </data>
+  <data name="LblSkyFlatTooBright" xml:space="preserve">
+    <value>Too bright</value>
+  </data>
+  <data name="LblSkyFlatTooDim" xml:space="preserve">
+    <value>Too dim</value>
+  </data>
+  <data name="LblSkyFlatCancelled" xml:space="preserve">
+    <value>Sky flat session cancelled</value>
+  </data>
+  <data name="LblSkyFlatAttemptDetail" xml:space="preserve">
+    <value>{0:HH:mm:ss} · {1:+0.0;-0.0;0}° · {2:N0} ADU · {3:0.######} s · {4:N0} ADU/s · {5}</value>
+  </data>
+  <data name="LblSkyFlatLatest" xml:space="preserve">
+    <value>Latest frame · {0} · {1:N0} ADU · {2:0.######} s · {3}</value>
+  </data>
+  <data name="LblSkyFlatTrackWindow" xml:space="preserve">
+    <value>{0} · Estimated window {1} – {2}</value>
+  </data>
+  <data name="LblSkyFlatTotals" xml:space="preserve">
+    <value>{0} / {1} saved</value>
+  </data>
+  <data name="LblSkyFlatTimeAndSun" xml:space="preserve">
+    <value>{0} · {1:HH:mm:ss} local · Sun {2:+0.0;-0.0;0}° · Window ends at {3:HH:mm:ss} ({4:+0.0;-0.0;0}°)</value>
+  </data>
+  <data name="LblSkyFlatRemaining" xml:space="preserve">
+    <value>{0} min left</value>
+  </data>
+  <data name="LblSkyFlatSpare" xml:space="preserve">
+    <value>{0} · {1:0.0} s per flat · Estimated finish {2:HH:mm:ss} · {3:N0} s to spare</value>
+  </data>
+  <data name="LblSkyFlatShort" xml:space="preserve">
+    <value>{0} · {1:0.0} s per flat · Estimated finish {2:HH:mm:ss} · {3:N0} s short</value>
+  </data>
+  <data name="LblSkyFlatHistoryCounts" xml:space="preserve">
+    <value>{0} attempts · {1} skipped</value>
+  </data>
+  <data name="LblSkyFlatHistoryBand" xml:space="preserve">
+    <value>Target range {0:N0}–{1:N0} ADU</value>
+  </data>
   <data name="LblSkyFlatSession" xml:space="preserve">
     <value>Twilight Sky Flats Session</value>
   </data>
@@ -8472,8 +8559,20 @@ This is useful when a built-in trigger has the timing you need, but you want cus
   <data name="LblSkyFlatPointingTip" xml:space="preserve">
     <value>Slew opposite the Sun before metering and recenter as the sky moves. Turn off to use the current pointing.</value>
   </data>
+  <data name="LblSkyFlatDither" xml:space="preserve">
+    <value>Dither between saved flats</value>
+  </data>
   <data name="LblSkyFlatDitherTip" xml:space="preserve">
-    <value>Pulse-guide the mount between saved flats to shift stars across the sensor. Requires a mount that supports pulse guiding.</value>
+    <value>Shift stars across the sensor after each saved flat using mount pulse guiding and the profile’s settling time. Turn off to skip this movement and wait.</value>
+  </data>
+  <data name="LblSkyFlatCloudThreshold" xml:space="preserve">
+    <value>Cloud rejection threshold</value>
+  </data>
+  <data name="LblSkyFlatCloudThresholdTip" xml:space="preserve">
+    <value>Discard and recheck a sudden change in sky brightness above this percentage for the same filter. The check accounts for exposure time and the learned twilight trend. Set to 0 to disable.</value>
+  </data>
+  <data name="LblSkyFlatInvalidCloudThreshold" xml:space="preserve">
+    <value>Set the cloud rejection threshold between 0 and 100%.</value>
   </data>
   <data name="LblSkyFlatLowerSunAltitudeTip" xml:space="preserve">
     <value>Lowest allowed altitude of the Sun’s center. Dusk ends here and dawn begins here. Negative values are below the horizon.</value>
@@ -8705,6 +8804,12 @@ This is useful when a built-in trigger has the timing you need, but you want cus
   </data>
   <data name="LblSkyFlatWindowClosed" xml:space="preserve">
     <value>Twilight window closed</value>
+  </data>
+  <data name="LblSkyFlatUpperLimitReached" xml:space="preserve">
+    <value>Dawn session ended at the upper Sun altitude limit of {0}°</value>
+  </data>
+  <data name="LblSkyFlatLowerLimitReached" xml:space="preserve">
+    <value>Dusk session ended at the lower Sun altitude limit of {0}°</value>
   </data>
   <data name="LblSkyFlatNoWindow" xml:space="preserve">
     <value>No usable interval in the selected twilight</value>

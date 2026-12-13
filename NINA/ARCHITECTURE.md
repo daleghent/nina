@@ -49,6 +49,8 @@ In practice, `NINA` is the composition root for the whole application even thoug
 
 [SkyFlatWorkflow](ViewModel/FlatWizard/SkyFlatWorkflow.cs) passes all selected filters to the [twilight session controller](../NINA.Sequencer/ARCHITECTURE.md#twilight-sky-flats) together. Forecast and capture use the same filter mapping and automatic pointing policy. Profile changes rebind the sky settings and clear the wizard’s session display.
 
+The Wizard attaches a [SkyFlatMonitor](ViewModel/FlatWizard/SkyFlatMonitor.cs) to a single capture. It keeps measurements for review after the run, including cloud rechecks excluded from training. The controller reports accepted frames after the disk write completes. The [timeline](View/FlatWizard/SkyFlatTimeline.cs) maps UTC instants to horizontal positions and pairs local clock labels with solar elevations calculated at those same instants using the session site.
+
 ## Dependency Position
 
 `NINA` depends on almost every library project in the solution:

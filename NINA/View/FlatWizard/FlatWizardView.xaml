@@ -421,7 +421,19 @@
             Grid.Column="1"
             HorizontalAlignment="Stretch"
             VerticalAlignment="Stretch" />
-        <Grid Grid.Row="0" Grid.Column="2">
+        <local:SkyFlatMonitorView x:Name="SkyMonitor" Grid.Column="2">
+            <local:SkyFlatMonitorView.Style>
+                <Style TargetType="local:SkyFlatMonitorView">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding FlatWizardMode}" Value="{x:Static enum:FlatWizardMode.SKYFLAT}">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </local:SkyFlatMonitorView.Style>
+        </local:SkyFlatMonitorView>
+        <Grid Grid.Row="0" Grid.Column="2" Style="{StaticResource ManualFlatControls}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />

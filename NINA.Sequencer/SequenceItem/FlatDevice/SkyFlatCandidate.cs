@@ -21,6 +21,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
         public SkyFlatCandidate(SkyFlatFilter row, FilterInfo filter, CameraInfo camera, string wheel, ObserverInfo site, SkyFlatSessionOptions options) {
             progressRow = row;
+            CloudCheck = new SkyFlatCloudCheck(options.CloudThresholdPercent);
             Row = row.Copy();
             Row.Saved = row.Saved;
             Position = filter?.Position;
@@ -43,6 +44,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 throw new SequenceEntityFailedException(Loc.Instance["Lbl_SequenceItem_FlatDevice_SkyFlat_Validation_InputRangeInvalid"]);
             }
         }
+
+        public SkyFlatCloudCheck CloudCheck { get; }
 
         public SkyFlatFilter Row { get; }
         public FilterInfo Filter { get; }

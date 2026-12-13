@@ -143,9 +143,11 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            Result = null;
             var rows = Filters.Where(x => x.Enabled && !controller.IsOpaque(x)).ToList();
             if (rows.Count == 0 && Filters.Any(x => x.Enabled && controller.IsOpaque(x))) {
                 Result = Loc.Instance["LblNoEligibleFlatFilter"];
+                Logger.Warning(Result);
                 throw new SequenceItemSkippedException(Result);
             }
 
@@ -167,7 +169,6 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
             Result = await controller.Run(Options, rows, RunProgress, targetName, Note, FillMetadata, progress, token,
                 isLastAttempt: IsLastAttempt);
-            progress?.Report(new ApplicationStatus { Source = Loc.Instance["LblSkyFlatSession"], Status = Result });
             if (rows.Any(x => x.Saved < x.Count)) {
                 Notification.ShowWarning(Result);
             }

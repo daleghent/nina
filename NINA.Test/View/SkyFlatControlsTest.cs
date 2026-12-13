@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Moq;
+using NINA.Astrometry;
 using NINA.Core.Enum;
 using NINA.Core.Locale;
 using NINA.Core.Model.Equipment;
@@ -13,6 +14,7 @@ using NINA.Sequencer.SequenceItem.FlatDevice;
 using NINA.Test.Sequencer.Editing;
 using NINA.View.Equipment;
 using NINA.View;
+using NINA.ViewModel.FlatWizard;
 using NINA.Test.FlatDevice;
 using NUnit.Framework;
 using System.Linq;
@@ -89,6 +91,25 @@ namespace NINA.Test.View {
         }
 
         [Test]
+        public void DitherAndCloudControlsUpdateTheSharedOptions() {
+            var options = new SkyFlatSessionOptions();
+            var editor = new SkyFlatOptionsView { DataContext = options };
+            var dither = (CheckBox)editor.FindName("DitherSwitch");
+            var threshold = (TextBox)editor.FindName("CloudThreshold");
+            CoreEditorTestScope.Drain();
+
+            dither.IsChecked.Should().BeFalse();
+            dither.IsChecked = true;
+            options.Dither.Should().BeTrue();
+            editor.ShowPointingChoice = false;
+            options.Dither = false;
+            dither.IsChecked.Should().BeFalse();
+            threshold.Text.Should().Be("15");
+            threshold.Text = "0";
+            options.CloudThresholdPercent.Should().Be(0);
+        }
+
+        [Test]
         public void ParkOptionIsIndependentOfPointingAndUnparkingInBothEditors() {
             var options = new SkyFlatSessionOptions();
             var editor = new SkyFlatOptionsView { DataContext = options };
@@ -122,6 +143,7 @@ namespace NINA.Test.View {
 
             var zenith = (Border)view.FindName("ZenithControls");
             var sky = (SkyFlatOptionsView)view.FindName("SkyOptions");
+            var monitor = (SkyFlatMonitorView)view.FindName("SkyMonitor");
             var optionsPanel = (FrameworkElement)sky.Parent;
             foreach (var mode in new[] { FlatWizardMode.SKYFLAT, FlatWizardMode.DYNAMICBRIGHTNESS, FlatWizardMode.DYNAMICEXPOSURE }) {
                 wizard.FlatWizardMode = mode;
@@ -133,6 +155,7 @@ namespace NINA.Test.View {
                 labels.Contains(Loc.Instance["LblFlatMinExposureTime"]).Should().Be(mode != FlatWizardMode.DYNAMICBRIGHTNESS);
                 zenith.Visibility.Should().Be(mode == FlatWizardMode.SKYFLAT ? Visibility.Collapsed : Visibility.Visible);
                 optionsPanel.Visibility.Should().Be(mode == FlatWizardMode.SKYFLAT ? Visibility.Visible : Visibility.Collapsed);
+                monitor.IsVisible.Should().Be(mode == FlatWizardMode.SKYFLAT);
             }
 
             sky.ShowPointingChoice.Should().BeFalse();
@@ -142,6 +165,96 @@ namespace NINA.Test.View {
             CoreEditorTestScope.Drain();
             var text = CoreEditorTestScope.Descendants<TextBox>(view).Select(box => box.Text);
             text.Should().Contain("1.25000 s").And.Contain("512 ADU");
+        }
+
+        private sealed class MonitorClock : TimeProvider {
+            public DateTimeOffset Now { get; set; }
+
+            public override DateTimeOffset GetUtcNow() => Now;
+        }
+
+        [Test]
+        public void SkyMonitorShowsMeasuredFramesAndSupportsSelectionAndPreviewExpansion() {
+            using var scope = new CoreEditorTestScope(initializeEditor: false);
+            LoadControlResources();
+            var now = new DateTime(2026, 3, 6, 14, 36, 0, DateTimeKind.Utc);
+            var clock = new MonitorClock { Now = now };
+            var window = new TwilightFlatWindow(now.AddMinutes(-26), now.AddMinutes(44), true);
+            var rows = new[] { "B", "G", "R", "SI", "O III", "Hα", "S II" }
+                .Select(name => new SkyFlatFilter { FilterId = Guid.NewGuid(), Name = name, Count = 20 }).ToArray();
+            var monitor = new SkyFlatMonitor(clock, rows);
+            var view = new SkyFlatMonitorView {
+                Width = 820,
+                Height = 600,
+                DataContext = new {
+                    Sky = new { Monitor = monitor, ClearMonitorCommand = (object?)null, RefreshForecastCommand = (object?)null },
+                    IsPaused = false,
+                    ImagingVM = (object?)null
+                }
+            };
+            scope.Host.Content = view;
+            scope.Window.Show();
+            CoreEditorTestScope.Drain();
+
+            double Sun(DateTime t) => (t - window.StartUtc).TotalMinutes / 7;
+            var estimates = rows.Select((row, i) => new SkyFlatForecast(row.FilterId, row.Name, "", "", null, 0, "", "",
+                window, window.StartUtc.AddMinutes(i * 6), window.StartUtc.AddMinutes(12 + i * 8)) {
+                OpeningAltitude = i * 6 / 7.0,
+                ClosingAltitude = (12 + i * 8) / 7.0
+            }).ToArray();
+            monitor.Start(window, Sun, estimates);
+            var row = rows[3];
+            monitor.Select(row.FilterId);
+            var sample = new SkyFlatObservation(Guid.NewGuid(), row.FilterId, row.Name, "camera", 35, -105, 0, true,
+                0, 0, 1, 1, 0, now.AddMinutes(-4), 3.2, 75, 160, 0.2, 0.1, 10, 0.5, 32768, 16, SkyFlatOutcome.Accepted, "");
+            for (int i = 0; i < 12; i++) {
+                var exposure = sample with {
+                    StartUtc = sample.StartUtc.AddSeconds(20 * i),
+                    Mean = i == 6 ? 24000 : sample.Mean + 500 * Math.Cos(i)
+                };
+                clock.Now = exposure.StartUtc.AddSeconds(20);
+                monitor.Record(exposure, i == 6 ? -25 : null, estimates[3]);
+            }
+
+            CoreEditorTestScope.Drain();
+            var chart = (OxyPlot.Wpf.Plot)view.FindName("HistoryPlot");
+            var filter = (ComboBox)view.FindName("HistoryFilter");
+            var metric = (ComboBox)view.FindName("HistoryMetric");
+            filter.SelectedIndex.Should().Be(3);
+            metric.SelectedIndex.Should().Be(0);
+            chart.ActualModel.GetLastPlotException().Should().BeNull();
+            chart.ActualModel.Series.OfType<OxyPlot.Series.LineSeries>().Last().ItemsSource.Cast<SkyFlatPoint>().Should().ContainSingle();
+            chart.ActualModel.Annotations.OfType<OxyPlot.Annotations.RectangleAnnotation>().Single().MinimumY.Should().BeApproximately(29491.2, 0.001);
+
+            view.Width = 525;
+            view.Height = 460;
+            CoreEditorTestScope.Drain();
+            chart.ActualModel.GetLastPlotException().Should().BeNull();
+
+            metric.SelectedIndex = 1;
+            CoreEditorTestScope.Drain();
+            monitor.Plot.Points.Should().OnlyContain(p => p.Value == 0.2);
+            metric.SelectedIndex = 2;
+            CoreEditorTestScope.Drain();
+            monitor.Plot.Skipped.Single().Value.Should().Be(120000);
+            filter.SelectedIndex = 0;
+            CoreEditorTestScope.Drain();
+            monitor.Selected.Name.Should().Be("B");
+            monitor.Plot.Points.Should().BeEmpty();
+            chart.IsVisible.Should().BeFalse();
+            filter.SelectedIndex = 3;
+            CoreEditorTestScope.Drain();
+            chart.IsVisible.Should().BeTrue();
+
+            var expand = (System.Windows.Controls.Primitives.ToggleButton)view.FindName("ExpandPreview");
+            var thumbnail = (System.Windows.Controls.Primitives.ToggleButton)view.FindName("Thumbnail");
+            thumbnail.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, true);
+            CoreEditorTestScope.Drain();
+            expand.IsChecked.Should().BeTrue();
+            chart.IsVisible.Should().BeFalse();
+            expand.IsChecked = false;
+            CoreEditorTestScope.Drain();
+            chart.IsVisible.Should().BeTrue();
         }
 
         [Test]
