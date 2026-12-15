@@ -181,7 +181,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
             var target = Row.Target * (Math.Pow(2, sample.BitDepth) - 1);
             nextProbeAltitude = sample.SolarAltitude;
-            nextProbe = Math.Clamp(sample.Exposure * target / Math.Max(1, sample.Mean), Minimum, Maximum);
+            // Exposure clamps only after carrying the correction to the next exposure. A dawn reading that needs
+            // more than the maximum, or a dusk reading that needs less than the minimum, can be in range by then.
+            nextProbe = sample.Exposure * target / Math.Max(1, sample.Mean);
             if (quantum > 0 && Exposure(sample.SolarAltitude) == sample.Exposure && !atLimit) {
                 nextProbe = Math.Clamp(sample.Exposure + (bright ? -quantum : quantum), Minimum, Maximum);
             }

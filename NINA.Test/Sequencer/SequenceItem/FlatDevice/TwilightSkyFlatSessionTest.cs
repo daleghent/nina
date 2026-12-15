@@ -452,6 +452,28 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         }
 
         [Test]
+        public async Task CorrectionBeyondTheExposureLimitIsClampedOnlyAfterFollowingTheTwilight() {
+            // At dawn a reading too dim for the maximum can be in range by the next exposure.
+            const double slope = -1.22421;
+            options.Dawn = true;
+            var row = new SkyFlatFilter { Minimum = 1, Maximum = 15, Count = 1 };
+            await Run([row]);
+            var sample = History.Observations.Single() with { Outcome = SkyFlatOutcome.TooDim, Exposure = 10, Mean = 65535 / 8.0, BitDepth = 16 };
+            var camera = new CameraInfo { DeviceId = "camera", DefaultGain = -1, DefaultOffset = -1 };
+            var candidate = new SkyFlatCandidate(row, null, camera, null, SkyFlatSessionController.Site(profile), options);
+            candidate.UpdatePrediction([
+                sample with { SolarAltitude = sample.SolarAltitude - 1, Exposure = 10 * Math.Exp(-slope), StartUtc = sample.StartUtc.AddMinutes(-4) },
+                sample with { SolarAltitude = sample.SolarAltitude - 0.5, Exposure = 10 * Math.Exp(-slope / 2), StartUtc = sample.StartUtc.AddMinutes(-2) },
+                sample
+            ], sample.SessionId);
+
+            candidate.Measured(sample, Anchor);
+
+            candidate.Exposure(sample.SolarAltitude + 1).Should().BeApproximately(40 * Math.Exp(slope), 1e-9);
+            candidate.Exposure(sample.SolarAltitude).Should().Be(15);
+        }
+
+        [Test]
         public void ContinuedTwilightTrendConfirmsASuspectReadingWithoutAFittedSlope() {
             var check = new SkyFlatCloudCheck(15);
             var reference = new SkyFlatObservation(Guid.NewGuid(), Guid.Empty, "L", "camera", 35, -105, 0, false, 0, 0, 1, 1, 0,
