@@ -4,6 +4,10 @@ using System;
 namespace NINA.Sequencer.SequenceItem.FlatDevice {
     // One check per filter and acquisition attempt. Suspect readings never enter the exposure fit.
     internal sealed class SkyFlatCloudCheck(double thresholdPercent) {
+        // The same linear range as SkyFlatPrediction.Fit.
+        private const double LinearLow = 0.05;
+        private const double LinearHigh = 0.95;
+
         private SkyFlatObservation reference;
         private SkyFlatObservation pending;
         private double? confirmedSlope;
@@ -15,8 +19,14 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 return null;
             }
 
+            // A saturated or nearly empty frame does not measure the sky, so it can neither suggest cloud nor become a reference.
+            var fraction = sample.Mean / (Math.Pow(2, sample.BitDepth) - 1);
+            if (fraction is not (>= LinearLow and <= LinearHigh)) {
+                return null;
+            }
+
             this.pedestal = pedestal;
-            double slope = TrendSlope(prediction);
+            double slope = TrendSlope(prediction, sample.SolarAltitude);
 
             // A return to the old rate or a second consistent reading at the new rate
             // allows normal metering to resume, even if the first reference has aged out.
@@ -40,9 +50,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             }
 
             pending = null;
-            // Use the same linear range as SkyFlatPrediction.Fit for a new reference.
-            var fraction = sample.Mean / (Math.Pow(2, sample.BitDepth) - 1);
-            reference = fraction is >= 0.05 and <= 0.95 ? sample : null;
+            reference = sample;
             return null;
         }
 
@@ -51,14 +59,13 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         private bool Confirms(double? change) => change.HasValue && Math.Abs(change.Value) <= thresholdPercent;
 
         // A trend confirmed tonight replaces a missing fit slope or one from other twilights that failed to explain it.
-        private double TrendSlope(SkyFlatPrediction prediction) {
+        private double TrendSlope(SkyFlatPrediction prediction, double altitude) {
             if (confirmedSlope.HasValue) {
                 return confirmedSlope.Value;
             }
 
-            return prediction != null && SkyFlatPrediction.IsPlausibleSlope(prediction.Slope)
-                ? prediction.Slope
-                : SkyFlatPrediction.PublishedSlope;
+            double slope = prediction?.SlopeAt(altitude) ?? double.NaN;
+            return SkyFlatPrediction.IsPlausibleSlope(slope) ? slope : SkyFlatPrediction.PublishedSlope;
         }
 
         private static bool Comparable(SkyFlatObservation previous, SkyFlatObservation sample) {

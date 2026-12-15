@@ -78,14 +78,23 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 && x.ReadoutMode == ReadoutMode && x.BinX == Row.BinX && x.BinY == Row.BinY);
         }
 
+        // How fast the sky changes depends on the twilight and the pointing, not on the filter, so readings through
+        // every filter with the same camera settings measure it. The camera settings keep the pedestal shared.
+        private IEnumerable<SkyFlatObservation> Twilight(IEnumerable<SkyFlatObservation> observations) {
+            return SameCamera(observations).Where(x => x.Dawn == dawn
+                && x.AutomaticPointing == automaticPointing && (!automaticPointing || x.NominalAltitude == pointingAltitude)
+                && x.Latitude == Site.Latitude && x.Longitude == Site.Longitude && x.Elevation == Site.Elevation);
+        }
+
         /// <summary>Estimated bias pedestal as a fraction of full scale. Only the signal above it scales with exposure.</summary>
         public double Pedestal { get; private set; }
 
         public void UpdatePrediction(SkyFlatObservation[] observations, Guid session) {
             var matches = Matches(observations).ToArray();
-            var slope = SkyFlatPrediction.Fit(matches, session)?.Slope ?? SkyFlatPrediction.PublishedSlope;
+            var twilight = Twilight(observations).ToArray();
+            var slope = SkyFlatPrediction.Fit(matches, session, 0, twilight)?.Slope ?? SkyFlatPrediction.PublishedSlope;
             Pedestal = Math.Min(SkyFlatPrediction.EstimatePedestal(SameCamera(observations), slope), Row.Target / 2);
-            Prediction = SkyFlatPrediction.Fit(matches, session, Pedestal);
+            Prediction = SkyFlatPrediction.Fit(matches, session, Pedestal, twilight);
         }
 
         /// <summary>
@@ -117,8 +126,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         // A correction from a rejected reading applies to the sky at the middle of that reading. Carry it to
         // the middle of the next exposure along the fitted twilight slope so metering does not lag a changing sky.
         private double ProbeTrend(double altitude) {
-            var slope = Prediction?.Slope ?? SkyFlatPrediction.PublishedSlope;
-            return Math.Exp(slope * (altitude - nextProbeAltitude));
+            return Math.Exp(Prediction?.Change(nextProbeAltitude, altitude) ?? SkyFlatPrediction.PublishedSlope * (altitude - nextProbeAltitude));
         }
 
         public bool InRange(double altitude) {
@@ -179,13 +187,38 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         }
 
         public double Slack(double altitude, double rate, double overhead, double switchTime, TimeSpan remaining) {
+            return Urgency(altitude, rate, overhead, switchTime, remaining).Slack;
+        }
+
+        /// <summary>
+        /// Seconds to spare before the filter's closing edge after its remaining frames. When the edge lies beyond
+        /// the window, <c>Capped</c> is true: the window end limits the filter, and the slack only measures its remaining work.
+        /// </summary>
+        public (double Slack, bool Capped) Urgency(double altitude, double rate, double overhead, double switchTime, TimeSpan remaining) {
             double seconds = remaining.TotalSeconds;
+            bool capped = true;
             double edge = Prediction?.AltitudeAt(dawn ? Minimum : Maximum) ?? double.NaN;
             if (double.IsFinite(edge) && Math.Abs(rate) > 1e-9) {
-                seconds = Math.Clamp((edge - altitude) / rate, 0, seconds);
+                double toEdge = (edge - altitude) / rate;
+                capped = toEdge >= seconds;
+                seconds = Math.Clamp(toEdge, 0, seconds);
             }
 
-            return seconds - (Row.Count - Row.Saved) * (Exposure(altitude) + overhead) + switchTime;
+            return (seconds - (Row.Count - Row.Saved) * (Exposure(altitude) + overhead) + switchTime, capped);
+        }
+
+        /// <summary>
+        /// Seconds until a filter outside its exposure range is expected to reach it: at dawn when the estimate falls to the
+        /// maximum, and at dusk when it rises to the minimum. A filter already past its range never reopens in this twilight.
+        /// </summary>
+        public double SecondsToOpen(double altitude, double rate) {
+            double needed = Prediction?.At(altitude) ?? double.NaN;
+            if (!double.IsFinite(needed) || Math.Abs(rate) <= 1e-9 || (dawn ? needed <= Maximum : needed >= Minimum)) {
+                return double.PositiveInfinity;
+            }
+
+            double seconds = (Prediction.AltitudeAt(dawn ? Maximum : Minimum) - altitude) / rate;
+            return double.IsFinite(seconds) ? Math.Max(0, seconds) : double.PositiveInfinity;
         }
 
         public void DeferUntil(DateTime time) {

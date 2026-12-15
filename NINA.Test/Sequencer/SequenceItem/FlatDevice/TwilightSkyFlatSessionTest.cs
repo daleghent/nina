@@ -1630,6 +1630,173 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             fit.At(-3).Should().BeGreaterThan(8);
         }
 
+        // A twilight whose log exposure slope eases from about -1.1 per degree at -4.5° to -0.2 per degree at +1.5°,
+        // as on the Krypton dawn of 2026-12-15. Returns the log exposure relative to 0°.
+        private static double EasingTwilight(double altitude) => -0.42 * altitude + 0.08 * altitude * altitude;
+
+        private static SkyFlatCandidate Candidate(SkyFlatFilter row, FilterInfo filter, ObserverInfo site, SkyFlatSessionOptions options) =>
+            new(row, filter, new CameraInfo { DeviceId = "camera", DefaultGain = -1, DefaultOffset = -1 }, filter == null ? null : "wheel", site, options);
+
+        [Test]
+        public async Task FilterReturningAfterSunriseFollowsTheTwilightRateMeasuredThroughOtherFilters() {
+            // L was too dim at its 1 s limit at -4.0° and came back at 0°. One slope fitted to earlier twilights after
+            // sunrise predicted 0.99 s, where 0.079 s was needed, and the first four frames were rejected as too bright.
+            options.Dawn = true;
+            var row = new SkyFlatFilter { Minimum = 0.01, Maximum = 1, Count = 1 };
+            await Run([row]);
+            var seed = History.Observations.Single();
+            var fullScale = Math.Pow(2, seed.BitDepth) - 1;
+            var tonight = Guid.NewGuid();
+            var earlier = Guid.NewGuid();
+            var start = Anchor.AddDays(1);
+
+            SkyFlatObservation Flat(Guid session, Guid filter, DateTime time, double altitude, double needed) => seed with {
+                SessionId = session, FilterId = filter, StartUtc = time, SolarAltitude = altitude,
+                Exposure = needed, Mean = seed.Target * fullScale, Outcome = SkyFlatOutcome.Accepted
+            };
+
+            var observations = new List<SkyFlatObservation>();
+            // An earlier dawn measured L only after sunrise, where the twilight changes slowly.
+            for (int i = 0; i <= 15; i++) {
+                double altitude = 0.5 + 0.1 * i;
+                observations.Add(Flat(earlier, seed.FilterId, Anchor.AddSeconds(30 * i), altitude, 0.079 * Math.Exp(EasingTwilight(altitude))));
+            }
+
+            // Tonight B and then OIII were metered while L waited.
+            var blue = Guid.NewGuid();
+            var oxygen = Guid.NewGuid();
+            for (int i = 0; i <= 15; i++) {
+                double altitude = -5 + 0.1 * i;
+                observations.Add(Flat(tonight, blue, start.AddSeconds(30 * i), altitude, 4 * Math.Exp(EasingTwilight(altitude))));
+            }
+
+            double lAltitude = -4.04;
+            double lNeeded = 0.079 * Math.Exp(EasingTwilight(lAltitude));
+            observations.Add(seed with {
+                SessionId = tonight, StartUtc = start.AddSeconds(500), SolarAltitude = lAltitude, Exposure = 1,
+                Mean = seed.Target * fullScale / lNeeded, Outcome = SkyFlatOutcome.TooDim
+            });
+            for (int i = 0; i <= 25; i++) {
+                double altitude = -2.7 + 0.1 * i;
+                observations.Add(Flat(tonight, oxygen, start.AddSeconds(600 + 30 * i), altitude, 20 * Math.Exp(EasingTwilight(altitude))));
+            }
+
+            var candidate = Candidate(row, null, SkyFlatSessionController.Site(profile), options);
+            candidate.UpdatePrediction([.. observations], tonight);
+
+            candidate.Pedestal.Should().Be(0);
+            candidate.Prediction.At(0).Should().BeApproximately(0.079, 0.079 * 0.1);
+            candidate.Prediction.SlopeAt(-4.5).Should().BeApproximately(-0.42 + 0.16 * -4.5, 0.05);
+            candidate.Prediction.SlopeAt(1.5).Should().BeApproximately(-0.42 + 0.16 * 1.5, 0.05);
+            candidate.Prediction.At(candidate.Prediction.AltitudeAt(0.05)).Should().BeApproximately(0.05, 1e-9);
+        }
+
+        [Test]
+        public async Task LatestReadingAnchorsTheFitOverAnOlderReadingFarAlongTheTwilight() {
+            // G was accepted at 0.118 s at +2.27°. Its next frame was predicted at the 1 s limit because a 1 s reading at
+            // -3.77°, 33 minutes earlier, was carried along a shallow slope and was the upper of the two anchors.
+            options.Dawn = true;
+            var row = new SkyFlatFilter { Minimum = 0.01, Maximum = 1, Count = 1 };
+            await Run([row]);
+            var seed = History.Observations.Single();
+            var fullScale = Math.Pow(2, seed.BitDepth) - 1;
+            var earlier = Guid.NewGuid();
+            var tonight = Guid.NewGuid();
+            var history = Enumerable.Range(0, 10).Select(i => seed with {
+                SessionId = earlier, StartUtc = Anchor.AddSeconds(30 * i), SolarAltitude = 1 + 0.2 * i,
+                Exposure = 0.1 * Math.Exp(-0.2 * 0.2 * i), Mean = seed.Target * fullScale
+            }).ToList();
+            history.Add(seed with {
+                SessionId = tonight, StartUtc = Anchor.AddDays(1), SolarAltitude = -3.77, Exposure = 1, Mean = 7774 / 65535.0 * fullScale,
+                Outcome = SkyFlatOutcome.TooDim
+            });
+            var accepted = seed with {
+                SessionId = tonight, StartUtc = Anchor.AddDays(1).AddMinutes(33), SolarAltitude = 2.27, Exposure = 0.118,
+                Mean = 35408 / 65535.0 * fullScale
+            };
+            history.Add(accepted);
+
+            var fit = SkyFlatPrediction.Fit(history, tonight);
+
+            fit.At(accepted.SolarAltitude).Should().BeApproximately(0.118 * seed.Target * fullScale / accepted.Mean, 1e-9);
+        }
+
+        [Test]
+        public async Task SaturatedFrameIsNotMistakenForCloudAndKeepsTheReference() {
+            // A frame saturated at 1 s right after an accepted 0.118 s frame was logged as a -78% brightness change.
+            await Run([new SkyFlatFilter { Minimum = 0.01, Maximum = 1, Count = 1 }]);
+            var accepted = History.Observations.Single() with { Exposure = 0.118, Mean = 35408 };
+            var check = new SkyFlatCloudCheck(15);
+            check.SuspectChangePercent(accepted, null).Should().BeNull();
+
+            var saturated = accepted with { StartUtc = accepted.StartUtc.AddSeconds(5), Exposure = 1, Mean = 65535, Outcome = SkyFlatOutcome.TooBright };
+            check.SuspectChangePercent(saturated, null).Should().BeNull();
+            check.SuspectChangePercent(saturated with { StartUtc = saturated.StartUtc.AddSeconds(1), Mean = 1000 }, null).Should().BeNull();
+
+            var dip = accepted with { StartUtc = accepted.StartUtc.AddSeconds(10), Mean = 20000 };
+            check.SuspectChangePercent(dip, null).Should().BeLessThan(-15);
+        }
+
+        private (SkyFlatCandidate Candidate, FilterInfo Filter)[] OrderingCandidates(bool dawn, params (string Name, FilterType Type, double Maximum, double Needed)[] filters) {
+            options.Dawn = dawn;
+            var rows = filters.Select(x => {
+                var row = AddFilter(x.Name, x.Type);
+                row.Minimum = 0.01;
+                row.Maximum = x.Maximum;
+                row.Count = 20;
+                return row;
+            }).ToArray();
+            var site = SkyFlatSessionController.Site(profile);
+            var tonight = Guid.NewGuid();
+            return rows.Select((row, i) => {
+                var filter = profile.FilterWheelSettings.FilterWheelFilters.Single(x => x.SkyFlatId == row.FilterId);
+                var candidate = Candidate(row, filter, site, options);
+                var reading = new SkyFlatObservation(tonight, row.FilterId, row.Name, "camera", site.Latitude, site.Longitude, site.Elevation,
+                    dawn, candidate.Gain, candidate.Offset, row.BinX, row.BinY, candidate.ReadoutMode, Anchor, 0, 75, 90, filters[i].Needed,
+                    row.Minimum, row.Maximum, row.Target, row.Target * 65535, 16, SkyFlatOutcome.Accepted, null, "wheel");
+                candidate.UpdatePrediction([reading], tonight);
+                return (candidate, filter);
+            }).ToArray();
+        }
+
+        [TestCase(true, "L")]
+        [TestCase(false, "Ha")]
+        public void FiltersWithoutADeadlineInTheWindowFollowTheTypeOrder(bool dawn, string first) {
+            // Every closing edge lies beyond the window, so slack only measured remaining work and the 30 s
+            // narrowband filters always came first, even at dawn when L closes soonest.
+            var set = OrderingCandidates(dawn, ("L", FilterType.Luminance, 1, 0.08), ("R", FilterType.Broadband, 1, 0.25),
+                ("Ha", FilterType.Narrowband, 30, 8));
+            var current = set.Single(x => x.Filter.Name == (dawn ? "Ha" : "L")).Filter.Position;
+
+            var chosen = SkyFlatSessionController.Choose(set.Select(x => x.Candidate), current, 0, dawn ? 0.003 : -0.003, 1, 2,
+                TimeSpan.FromSeconds(60));
+
+            chosen.Row.Name.Should().Be(first);
+        }
+
+        [Test]
+        public void FiltersOutsideTheirRangeGoInTheOrderTheyOpen() {
+            // At dawn, L needs twice its 1 s maximum and Ha four times its 30 s maximum. L opens first.
+            var set = OrderingCandidates(true, ("Ha", FilterType.Narrowband, 30, 120), ("L", FilterType.Luminance, 1, 2));
+            set.Should().OnlyContain(x => !x.Candidate.InRange(0));
+
+            var chosen = SkyFlatSessionController.Choose(set.Select(x => x.Candidate), null, 0, 0.003, 1, 2, TimeSpan.FromHours(1));
+
+            chosen.Row.Name.Should().Be("L");
+        }
+
+        [TestCase(0.45, "R")]
+        [TestCase(0.2, "G")]
+        public void FilterInPlaceStaysUnlessAnotherIsClearlyMoreUrgent(double green, string chosen) {
+            var set = OrderingCandidates(true, ("R", FilterType.Broadband, 1, 0.5), ("G", FilterType.Broadband, 1, green));
+            var red = set.Single(x => x.Filter.Name == "R").Filter.Position;
+            var urgency = set.Select(x => x.Candidate.Urgency(0, 0.003, 10, 2, TimeSpan.FromHours(1))).ToArray();
+            urgency.Should().OnlyContain(x => !x.Capped);
+
+            SkyFlatSessionController.Choose(set.Select(x => x.Candidate), red, 0, 0.003, 10, 2, TimeSpan.FromHours(1))
+                .Row.Name.Should().Be(chosen);
+        }
+
         [Test]
         public async Task WindowEdgeRequiresTwoLimitReadingsAndAnAcceptedFlat() {
             var row = new SkyFlatFilter { Count = 1 };

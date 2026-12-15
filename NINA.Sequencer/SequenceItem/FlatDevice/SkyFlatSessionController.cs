@@ -33,6 +33,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         // The margin covers a twilight brighter or dimmer than the training predicts.
         private const double ProbeLead = 2;
 
+        // Frames of the filter in place that another filter's urgency must exceed before switching.
+        private const int SwitchHysteresisFrames = 3;
+
         internal TimeProvider Clock { get; init; } = TimeProvider.System;
         internal Func<DateTime, ObserverInfo, double> Altitude { get; init; } = AstroUtil.GetSunAltitude;
         internal Func<CancellationToken, bool> ConfirmOpenShutter { get; init; } = token =>
@@ -331,11 +334,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 var rate = (Sun(now.AddSeconds(30)) - altitude) / 30;
                 var current = wheel.GetInfo().SelectedFilter?.Position;
                 var selected = options.AutomaticOrder
-                    ? ready.OrderBy(c => c.Prediction == null && !c.HasMetered ? 0 : 1)
-                        .ThenBy(c => c.Prediction == null ? c.InitialOrder : 0)
-                        .ThenBy(c => c.Prediction != null && !c.InRange(altitude) ? 1 : 0)
-                        .ThenBy(c => c.Slack(altitude, rate, overhead, c.Filter?.Position == current ? 0 : switchTime, window.EndUtc - now))
-                        .ThenBy(c => c.Filter?.Position == current ? 0 : 1).First()
+                    ? Choose(ready, current, altitude, rate, overhead, switchTime, window.EndUtc - now)
                     : ready.First();
                 CheckEquipment(selected, pointing, token);
 
@@ -501,6 +500,51 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             }
 
             return Summary(reason, candidates.Select(x => x.Row));
+        }
+
+        private sealed record Rank(SkyFlatCandidate Candidate, int Index, bool Here, bool Probe, bool InRange, double Opening,
+            double Slack, bool Capped);
+
+        /// <summary>
+        /// Chooses the next filter for automatic ordering.
+        /// <list type="number">
+        /// <item>Filters with neither a measurement nor a history are probed first, in the order their type hints suggest.</item>
+        /// <item>Filters in their exposure range come before filters outside it.</item>
+        /// <item>Filters outside their range go in the order they are expected to open.</item>
+        /// <item>In range, filters whose closing edge falls inside the window go first, least slack first. A filter whose edge
+        /// lies beyond the window has no deadline inside it, and its slack only measures its remaining work, which would put
+        /// long narrowband exposures ahead of everything else. Those filters follow the type order instead.</item>
+        /// <item>The filter in place stays while another is more urgent by less than a few of its own frames, so that
+        /// filters with similar slack do not alternate.</item>
+        /// </list>
+        /// </summary>
+        internal static SkyFlatCandidate Choose(IEnumerable<SkyFlatCandidate> ready, short? current, double altitude, double rate,
+            double overhead, double switchTime, TimeSpan remaining) {
+            var ranked = ready.Select((c, index) => {
+                bool here = c.Filter != null && c.Filter.Position == current;
+                bool inRange = c.Prediction != null && c.InRange(altitude);
+                var urgency = c.Urgency(altitude, rate, overhead, here ? 0 : switchTime, remaining);
+                double opening = c.Prediction != null && !inRange ? c.SecondsToOpen(altitude, rate) : 0;
+                return new Rank(c, index, here, c.Prediction == null && !c.HasMetered, inRange, opening, urgency.Slack, urgency.Capped);
+            }).OrderBy(r => r.Probe ? 0 : 1)
+                .ThenBy(r => r.Candidate.Prediction == null ? r.Candidate.InitialOrder : 0)
+                .ThenBy(r => r.Candidate.Prediction != null && !r.InRange ? 1 : 0)
+                .ThenBy(r => r.Opening)
+                .ThenBy(r => r.InRange && r.Capped ? 1 : 0)
+                .ThenBy(r => r.InRange && r.Capped ? r.Candidate.InitialOrder : 0)
+                .ThenBy(r => r.InRange && !r.Capped ? r.Slack : 0)
+                .ThenBy(r => r.Here ? 0 : 1)
+                .ThenBy(r => r.Index)
+                .ToArray();
+
+            var best = ranked[0];
+            var stay = ranked.FirstOrDefault(r => r.Here);
+            if (stay == null || ReferenceEquals(stay, best) || !best.InRange || !stay.InRange || best.Capped || stay.Capped) {
+                return best.Candidate;
+            }
+
+            double hysteresis = SwitchHysteresisFrames * (stay.Candidate.Exposure(altitude) + overhead) + switchTime;
+            return stay.Slack - best.Slack < hysteresis ? stay.Candidate : best.Candidate;
         }
 
         private static void LogMeasurement(SkyFlatObservation sample, SkyFlatFilter row, double? cloudChange) {
