@@ -461,7 +461,7 @@
                                     <DataTemplate>
                                         <ComboBox
                                             ItemsSource="{StaticResource FilterTypes}"
-                                            SelectedItem="{Binding FilterType, Mode=TwoWay}"
+                                            SelectedItem="{Binding FilterType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                             ToolTip="{ns:Loc LblFilterTypeTip}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>

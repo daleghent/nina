@@ -6,6 +6,7 @@ using NINA.Profile.Interfaces;
 using NUnit.Framework;
 using System;
 using System.IO;
+using System.Linq;
 using ProfileModel = NINA.Profile.Profile;
 
 namespace NINA.Test.ProfileTest {
@@ -30,6 +31,35 @@ namespace NINA.Test.ProfileTest {
             if (!string.IsNullOrWhiteSpace(testRoot) && Directory.Exists(testRoot)) {
                 Directory.Delete(testRoot, true);
             }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FilterTypes_LoadAndClonePreserveEachFilterHint(bool clone) {
+            using var original = new ProfileModel("Filter type hints");
+            var filters = original.FilterWheelSettings.FilterWheelFilters;
+            filters.Add(new FilterInfo("L", 0, 0));
+            filters.Add(new FilterInfo("Ha", 0, 1));
+            filters.Add(new FilterInfo("Dark", 0, 2));
+            filters.Add(new FilterInfo("Unclassified", 0, 3));
+            filters[0].FilterType = NINA.Core.Enum.FilterType.Luminance;
+            filters[1].FilterType = NINA.Core.Enum.FilterType.Narrowband;
+            filters[2].FilterType = NINA.Core.Enum.FilterType.Opaque;
+            original.Save();
+            if (!clone) {
+                original.Dispose();
+            }
+
+            using IProfile restored = clone ? ProfileModel.Clone(original) : ProfileModel.Load(original.Location);
+
+            restored.FilterWheelSettings.FilterWheelFilters.Select(x => x.FilterType).Should().Equal(
+                NINA.Core.Enum.FilterType.Luminance, NINA.Core.Enum.FilterType.Narrowband, NINA.Core.Enum.FilterType.Opaque, null);
+
+            // Changing a hint after loading must reach the profile's change notification, which schedules the save.
+            var changes = new System.Collections.Generic.List<string>();
+            restored.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+            restored.FilterWheelSettings.FilterWheelFilters[3].FilterType = NINA.Core.Enum.FilterType.Broadband;
+            changes.Should().Contain("Settings");
         }
 
         [TestCase(false)]

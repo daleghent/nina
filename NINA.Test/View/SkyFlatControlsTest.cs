@@ -384,6 +384,54 @@ namespace NINA.Test.View {
             panel.Visibility.Should().Be(Visibility.Collapsed);
         }
 
+        [Test]
+        public void EquipmentFilterTypeChoicesReachTheProfileAndSurviveReloadingTheView() {
+            using var scope = new CoreEditorTestScope(initializeEditor: false);
+            LoadControlResources();
+
+            using var profile = new NINA.Profile.Profile();
+            var filters = profile.FilterWheelSettings.FilterWheelFilters;
+            filters.Add(new FilterInfo("L", 0, 0) { FilterType = FilterType.Luminance });
+            filters.Add(new FilterInfo("Ha", 0, 1) { FilterType = FilterType.Narrowband });
+            filters.Add(new FilterInfo("Unclassified", 0, 2));
+            var view = new NINA.View.Options.EquipmentView { DataContext = new { ActiveProfile = profile } };
+            scope.Host.Content = view;
+            scope.Window.Show();
+            CoreEditorTestScope.Drain();
+
+            ComboBox[] TypeChoices() => Descendants<ComboBox>(view)
+                .Where(x => x.DataContext is FilterInfo && x.ToolTip?.ToString() == Loc.Instance["LblFilterTypeTip"]).ToArray();
+
+            var choices = TypeChoices();
+            choices.Should().HaveCount(3);
+            choices.Select(x => x.SelectedItem).Should().Equal(FilterType.Luminance, FilterType.Narrowband, null);
+            filters.Select(x => x.FilterType).Should().Equal(FilterType.Luminance, FilterType.Narrowband, null);
+
+            choices[2].SelectedItem = FilterType.Broadband;
+            CoreEditorTestScope.Drain();
+            filters[2].FilterType.Should().Be(FilterType.Broadband);
+
+            scope.Host.Content = null;
+            CoreEditorTestScope.Drain();
+            scope.Host.Content = view;
+            CoreEditorTestScope.Drain();
+            filters.Select(x => x.FilterType).Should().Equal(FilterType.Luminance, FilterType.Narrowband, FilterType.Broadband);
+            TypeChoices().Select(x => x.SelectedItem).Should().Equal(FilterType.Luminance, FilterType.Narrowband, FilterType.Broadband);
+        }
+
+        private static System.Collections.Generic.IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject {
+            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++) {
+                var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+                if (child is T match) {
+                    yield return match;
+                }
+
+                foreach (var descendant in Descendants<T>(child)) {
+                    yield return descendant;
+                }
+            }
+        }
+
         private static void LoadControlResources() {
             foreach (string resource in new[] {
                 "StaticResources/SVGDictionary", "StaticResources/Brushes", "StaticResources/Converters",
