@@ -90,20 +90,45 @@ namespace NINA.Test.View {
             shutter.IsEnabled.Should().BeTrue();
         }
 
-        [Test]
-        public void DitherAndCloudControlsUpdateTheSharedOptions() {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DitherAndCloudControlsUpdateTheSharedOptions(bool showPointingChoice) {
             var options = new SkyFlatSessionOptions();
-            var editor = new SkyFlatOptionsView { DataContext = options };
-            var dither = (CheckBox)editor.FindName("DitherSwitch");
+            var editor = new SkyFlatOptionsView { DataContext = options, ShowPointingChoice = showPointingChoice };
+            var dither = (ComboBox)editor.FindName("DitherStrategy");
+            var interval = (TextBox)editor.FindName("DitherInterval");
+            var altitude = (TextBox)editor.FindName("DitherBelowSunAltitude");
             var threshold = (TextBox)editor.FindName("CloudThreshold");
             CoreEditorTestScope.Drain();
 
-            dither.IsChecked.Should().BeFalse();
-            dither.IsChecked = true;
+            dither.Items.Cast<ComboBoxItem>().Select(item => item.Tag).Should().Equal(
+                SkyFlatDitherStrategy.Never, SkyFlatDitherStrategy.EverySavedFrame,
+                SkyFlatDitherStrategy.EveryNSavedFrames, SkyFlatDitherStrategy.Automatic);
+            dither.SelectedValue.Should().Be(SkyFlatDitherStrategy.Never);
+            ((FrameworkElement)interval.Parent).Visibility.Should().Be(Visibility.Collapsed);
+            ((FrameworkElement)altitude.Parent).Visibility.Should().Be(Visibility.Collapsed);
+
+            dither.SelectedIndex = 1;
+            options.DitherStrategy.Should().Be(SkyFlatDitherStrategy.EverySavedFrame);
             options.Dither.Should().BeTrue();
-            editor.ShowPointingChoice = false;
+            dither.SelectedIndex = 2;
+            ((FrameworkElement)interval.Parent).Visibility.Should().Be(Visibility.Visible);
+            ((FrameworkElement)altitude.Parent).Visibility.Should().Be(Visibility.Collapsed);
+            interval.Text = "4";
+            options.DitherInterval.Should().Be(4);
+
+            dither.SelectedIndex = 3;
+            options.DitherStrategy.Should().Be(SkyFlatDitherStrategy.Automatic);
+            ((FrameworkElement)interval.Parent).Visibility.Should().Be(Visibility.Collapsed);
+            ((FrameworkElement)altitude.Parent).Visibility.Should().Be(Visibility.Visible);
+            altitude.Text = "-2";
+            options.DitherBelowSunAltitude.Should().Be(-2);
+
             options.Dither = false;
-            dither.IsChecked.Should().BeFalse();
+            dither.SelectedIndex.Should().Be(0);
+            ((FrameworkElement)altitude.Parent).Visibility.Should().Be(Visibility.Collapsed);
+            options.DitherStrategy = SkyFlatDitherStrategy.EveryNSavedFrames;
+            interval.Text.Should().Be("4");
             threshold.Text.Should().Be("15");
             threshold.Text = "0";
             options.CloudThresholdPercent.Should().Be(0);
@@ -156,6 +181,12 @@ namespace NINA.Test.View {
                 zenith.Visibility.Should().Be(mode == FlatWizardMode.SKYFLAT ? Visibility.Collapsed : Visibility.Visible);
                 optionsPanel.Visibility.Should().Be(mode == FlatWizardMode.SKYFLAT ? Visibility.Visible : Visibility.Collapsed);
                 monitor.IsVisible.Should().Be(mode == FlatWizardMode.SKYFLAT);
+                if (mode == FlatWizardMode.SKYFLAT) {
+                    var strategy = (ComboBox)sky.FindName("DitherStrategy");
+                    strategy.IsVisible.Should().BeTrue();
+                    strategy.SelectedIndex = 3;
+                    wizard.Sky.Settings.DitherStrategy.Should().Be(SkyFlatDitherStrategy.Automatic);
+                }
             }
 
             sky.ShowPointingChoice.Should().BeFalse();

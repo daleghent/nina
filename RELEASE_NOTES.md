@@ -66,6 +66,7 @@ This allows you to safely return to a stable release if needed.
 - Canceling a native Nikon automatic shutter exposure no longer sends an unsupported Bulb termination command that could terminate N.I.N.A.
 
 ## Improvements
+- The Flat Wizard and the Advanced Sequencer’s Twilight Sky Flats Session now offer four dither strategies. Choose **Never**, **Every saved frame**, **Every N saved frames** or **Automatic** to dither below a chosen Sun altitude. Existing off and on settings keep their behavior.
 - The Flat Wizard now plots each sky filter’s estimated window, saved frames and skipped attempts against local time and Sun elevation. Select a filter to review mean ADU, exposure duration or ADU per second, and click the preview to enlarge it.
 - XISF images with ZLIB compression are saved 3 to 5 times faster at the same compression level, using the zlib built into .NET for saving and reading. The file format does not change.
 - Plugins can now provide primary and blind plate solvers, including optional embedded settings. Profiles retain unavailable plugin selections and report an error only when those solvers are used.

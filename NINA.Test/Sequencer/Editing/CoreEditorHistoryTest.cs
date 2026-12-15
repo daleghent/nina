@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using FluentAssertions;
+using NINA.Profile;
 using NINA.Sequencer;
 using NINA.Sequencer.Container;
 using NINA.Sequencer.DragDrop;
@@ -20,6 +21,7 @@ using NINA.Sequencer.Editing;
 using NINA.Sequencer.Logic;
 using Expression = NINA.Sequencer.Logic.Expression;
 using NINA.Sequencer.SequenceItem.Expressions;
+using NINA.Sequencer.SequenceItem.FlatDevice;
 using NUnit.Framework;
 using System.ComponentModel.Composition;
 using System.Reflection;
@@ -56,6 +58,12 @@ namespace NINA.Test.Sequencer.Editing {
         public void CoreTemplate_EditableBindingsUndoAndRedo(Type type) {
             using var scope = new CoreEditorTestScope();
             ISequenceEntity entity = scope.Create(type);
+
+            // Materialize the altitude field's inner text box before taking the visual tree snapshot.
+            if (entity is TwilightSkyFlatSession session) {
+                session.Options.DitherStrategy = SkyFlatDitherStrategy.Automatic;
+            }
+
             scope.Show(entity);
             var failures = new List<string>();
             var fields = new List<string>();

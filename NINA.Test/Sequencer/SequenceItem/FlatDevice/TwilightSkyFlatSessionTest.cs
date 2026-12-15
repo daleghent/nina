@@ -184,24 +184,143 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             session.Last().Progress.Should().Be(-1);
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public async Task DitherIsOptionalAndOnlyFollowsSavedFrames(bool enabled) {
+        private List<int> TrackDithers() {
+            var pulses = new List<int>();
             mount.Connected = true;
             mount.CanPulseGuide = true;
             telescope.Setup(t => t.RegisterConsumer(It.IsAny<ITelescopeConsumer>()))
                 .Callback<ITelescopeConsumer>(consumer => consumer.UpdateDeviceInfo(mount));
+            telescope.Setup(t => t.PulseGuide(It.IsAny<GuideDirections>(), It.IsAny<int>()))
+                .Callback(() => pulses.Add(captured.Count));
             profile.GuiderSettings.DitherRAOnly = true;
             profile.GuiderSettings.SettleTime = 0;
             profile.CameraSettings.PixelSize = 3.76;
             profile.TelescopeSettings.FocalLength = 2000;
+            return pulses;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task DitherIsOptionalAndOnlyFollowsSavedFrames(bool enabled) {
+            var pulses = TrackDithers();
             options.Dither = enabled;
             mean = _ => captured.Count == 1 ? 16384 : 32768;
 
             await Run([new SkyFlatFilter { Minimum = 1, Count = 2 }]);
 
             captured.Should().HaveCount(3);
-            telescope.Verify(t => t.PulseGuide(It.IsAny<GuideDirections>(), It.IsAny<int>()), Times.Exactly(enabled ? 1 : 0));
+            pulses.Should().Equal(enabled ? new[] { 2 } : Array.Empty<int>());
+        }
+
+        [Test]
+        public async Task DitherIntervalCountsConfirmedSavesAcrossFiltersAndIgnoresCloudRechecks() {
+            var pulses = TrackDithers();
+            options.AutomaticOrder = false;
+            options.DitherStrategy = SkyFlatDitherStrategy.EveryNSavedFrames;
+            options.DitherInterval = 2;
+            var first = AddFilter("First", null);
+            var second = AddFilter("Second", null);
+            first.Maximum = second.Maximum = 1;
+            second.Count = 4;
+            mean = _ => captured.Count == 3 ? 35500 : 30000;
+
+            await Run([first, second]);
+
+            first.Saved.Should().Be(1);
+            second.Saved.Should().Be(4);
+            captured.Should().HaveCount(6);
+            pulses.Should().Equal(2, 5);
+        }
+
+        [TestCase(true, 1)]
+        [TestCase(false, 3)]
+        public async Task AutomaticDitherUsesSunAltitudeAtPreparationAndExcludesEquality(bool dawn, int afterCapture) {
+            var pulses = TrackDithers();
+            options.DitherStrategy = SkyFlatDitherStrategy.Automatic;
+            options.DitherBelowSunAltitude = 5;
+            options.Dawn = dawn;
+            // The simulated Sun crosses 5° exactly when the second frame finishes.
+            clock.Utc = Anchor.AddSeconds(-4);
+
+            await Run([new SkyFlatFilter { Minimum = 1, Maximum = 1, Count = 4 }]);
+
+            pulses.Should().Equal(afterCapture);
+        }
+
+        [Test]
+        public async Task DitherIntervalSurvivesFailedWriteAndRetryWithoutDoubleCounting() {
+            var pulses = TrackDithers();
+            options.DitherStrategy = SkyFlatDitherStrategy.EveryNSavedFrames;
+            options.DitherInterval = 2;
+            var row = new SkyFlatFilter { Count = 4 };
+            var run = new SkyFlatRun();
+            saves.SetupSequence(s => s.SaveAndWait(It.IsAny<IImageData>(), It.IsAny<Task<IRenderedImage>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask).ThrowsAsync(new IOException("write failed"))
+                .Returns(Task.CompletedTask).Returns(Task.CompletedTask).Returns(Task.CompletedTask);
+
+            Func<Task> attempt = () => Run([row], run);
+            await attempt.Should().ThrowAsync<IOException>();
+            row.Saved.Should().Be(1);
+            pulses.Should().BeEmpty();
+            await attempt();
+
+            pulses.Should().Equal(3);
+            row.Saved.Should().Be(4);
+            run.DitherPending.Should().BeFalse();
+        }
+
+        [Test]
+        public async Task InterruptedPreparationKeepsTheScheduledDitherUntilTheNextAttempt() {
+            var pulses = TrackDithers();
+            options.DitherStrategy = SkyFlatDitherStrategy.EveryNSavedFrames;
+            options.DitherInterval = 2;
+            var row = new SkyFlatFilter { Count = 4 };
+            var run = new SkyFlatRun();
+
+            Task BeforeFrame(CancellationToken token) {
+                if (row.Saved == 2) {
+                    throw new IOException("interrupted before mount preparation");
+                }
+
+                return Task.CompletedTask;
+            }
+
+            Func<Task> attempt = () => controller.Run(options, [row], run, "test", null, null, null,
+                CancellationToken.None, waitWhilePaused: BeforeFrame);
+            await attempt.Should().ThrowAsync<IOException>();
+            run.DitherPending.Should().BeTrue();
+            pulses.Should().BeEmpty();
+
+            await Run([row], run);
+
+            pulses.Should().Equal(2);
+            row.Saved.Should().Be(4);
+            run.DitherPending.Should().BeFalse();
+        }
+
+        [Test]
+        public void ValidateOnlyTheSelectedStrategyAndRequirePulseGuidingWhenNeeded() {
+            var row = new SkyFlatFilter();
+            options.DitherInterval = 0;
+            options.DitherBelowSunAltitude = double.NaN;
+            controller.Validate(options, [row]).Should().BeNull();
+            options.DitherStrategy = SkyFlatDitherStrategy.EveryNSavedFrames;
+            controller.Validate(options, [row]).Should().Be(Loc.Instance["LblSkyFlatInvalidDitherInterval"]);
+            options.DitherStrategy = SkyFlatDitherStrategy.Automatic;
+            controller.Validate(options, [row]).Should().Be(Loc.Instance["LblSkyFlatInvalidDitherAltitude"]);
+            options.DitherBelowSunAltitude = 91;
+            controller.Validate(options, [row]).Should().Be(Loc.Instance["LblSkyFlatInvalidDitherAltitude"]);
+
+            options.DitherBelowSunAltitude = options.LowerSunAltitude;
+            controller.Validate(options, [row]).Should().BeNull();
+            options.DitherBelowSunAltitude = 2;
+            mount.Connected = true;
+            controller.Validate(options, [row]).Should().Be(Loc.Instance["Lbl_SequenceItem_FlatDevice_SkyFlat_Validation_Dither_CannotPulseGuide"]);
+            mount.CanPulseGuide = true;
+            controller.Validate(options, [row]).Should().BeNull();
+            options.DitherStrategy = (SkyFlatDitherStrategy)99;
+            controller.Validate(options, [row]).Should().Be(Loc.Instance["LblSkyFlatInvalidSession"]);
         }
 
         [TestCase(30000, 35500)]
@@ -670,8 +789,9 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         [TestCase(true)]
         [TestCase(false)]
         public async Task FailedGuideStopAllowsInitialSlewAndRecentering(bool throws) {
+            var pulses = TrackDithers();
+            options.DitherStrategy = SkyFlatDitherStrategy.EverySavedFrame;
             options.AutomaticPointing = true;
-            mount.Connected = true;
             mount.CanSlewAltAz = true;
             mount.Altitude = 10; // Keep the reported position off target to force a second slew.
             guider.Object.GetInfo().Connected = true;
@@ -689,6 +809,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
 
             guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Exactly(2));
             telescope.Verify(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+            pulses.Should().BeEmpty("the recentering slew replaces the scheduled dither");
             row.Saved.Should().Be(2);
         }
 
@@ -976,7 +1097,9 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             History.ParkAfterSession = true;
             History.LowerSunAltitude = -12;
             History.UpperSunAltitude = 0;
-            History.Dither = true;
+            History.DitherStrategy = SkyFlatDitherStrategy.Automatic;
+            History.DitherBelowSunAltitude = -2.5;
+            History.DitherInterval = 7;
             History.CloudThresholdPercent = 0;
             var restored = RoundTrip((FlatWizardSettings)profile.FlatWizardSettings);
             restored.SkyFlats.UnparkBeforeSlew.Should().BeTrue();
@@ -987,6 +1110,9 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             restored.SkyFlats.UpperSunAltitude.Should().Be(0);
             restored.SkyFlats.CloudThresholdPercent.Should().Be(0);
             restored.SkyFlats.Dither.Should().BeTrue();
+            restored.SkyFlats.DitherStrategy.Should().Be(SkyFlatDitherStrategy.Automatic);
+            restored.SkyFlats.DitherBelowSunAltitude.Should().Be(-2.5);
+            restored.SkyFlats.DitherInterval.Should().Be(7);
             var f = RoundTrip(profile.FilterWheelSettings.FilterWheelFilters.Single());
             f.Name = "new name";
             f.SkyFlatId.Should().Be(row.FilterId);
@@ -1005,7 +1131,13 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
 
         [Test]
         public void SequenceCloneAndResetUseFreshCountsAndIndependentOptions() {
+            History.DitherStrategy = SkyFlatDitherStrategy.EveryNSavedFrames;
+            History.DitherInterval = 5;
+            History.DitherBelowSunAltitude = -1;
             var item = new TwilightSkyFlatSession(controller);
+            item.Options.DitherInterval.Should().Be(5);
+            item.Options.DitherInterval = 4;
+            History.DitherInterval.Should().Be(5);
             item.RefreshFilters();
             item.Filters[0].Saved = 5;
             item.Options.Dawn = true;
@@ -1013,10 +1145,14 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             item.Options.OfferToOpenShutter = true;
             item.Options.ParkAfterSession = true;
             item.Options.CloudThresholdPercent = 12;
-            item.Options.Dither = true;
+            item.RunProgress.DitherPending = true;
             var clone = (TwilightSkyFlatSession)item.Clone();
             clone.Options.CloudThresholdPercent.Should().Be(12);
             clone.Options.Dither.Should().BeTrue();
+            clone.Options.DitherStrategy.Should().Be(SkyFlatDitherStrategy.EveryNSavedFrames);
+            clone.Options.DitherInterval.Should().Be(4);
+            clone.Options.DitherBelowSunAltitude.Should().Be(-1);
+            clone.RunProgress.DitherPending.Should().BeFalse();
             clone.Options.Dawn.Should().BeTrue();
             clone.Options.UnparkBeforeSlew.Should().BeTrue();
             clone.Options.OfferToOpenShutter.Should().BeTrue();
@@ -1025,6 +1161,8 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             clone.Filters[0].Saved.Should().Be(0);
             clone.RunProgress.Id.Should().NotBe(item.RunProgress.Id);
             item.ResetProgress();
+            item.RunProgress.DitherPending.Should().BeFalse();
+            item.Options.DitherInterval.Should().Be(4);
             item.Options.ParkAfterSession.Should().BeTrue();
             item.Filters[0].Saved.Should().Be(0);
         }
@@ -1237,7 +1375,10 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             original.Options.LowerSunAltitude = -12;
             original.Options.UpperSunAltitude = 10;
             original.Options.CloudThresholdPercent = 25;
-            original.Options.Dither = true;
+            original.Options.DitherStrategy = SkyFlatDitherStrategy.EveryNSavedFrames;
+            original.Options.DitherInterval = 4;
+            original.Options.DitherBelowSunAltitude = 0;
+            original.RunProgress.DitherPending = true;
             original.RunProgress.ParkPending = true;
             original.RunProgress.Window = new TwilightFlatWindow(Anchor, Anchor.AddMinutes(30), true);
             var restored = new TwilightSkyFlatSession(controller);
@@ -1253,9 +1394,24 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             restored.Options.UpperSunAltitude.Should().Be(10);
             restored.Options.CloudThresholdPercent.Should().Be(25);
             restored.Options.Dither.Should().BeTrue();
+            restored.Options.DitherStrategy.Should().Be(SkyFlatDitherStrategy.EveryNSavedFrames);
+            restored.Options.DitherInterval.Should().Be(4);
+            restored.Options.DitherBelowSunAltitude.Should().Be(0);
+            restored.RunProgress.DitherPending.Should().BeTrue();
             restored.RunProgress.ParkPending.Should().BeFalse();
             restored.RunProgress.Id.Should().Be(original.RunProgress.Id);
             restored.RunProgress.Window.Should().Be(original.RunProgress.Window);
+        }
+
+        [TestCase(true, SkyFlatDitherStrategy.EverySavedFrame)]
+        [TestCase(false, SkyFlatDitherStrategy.Never)]
+        public void LegacySequenceDitherSwitchSelectsTheMatchingStrategy(bool enabled, SkyFlatDitherStrategy expected) {
+            var item = new TwilightSkyFlatSession(controller);
+            JsonConvert.PopulateObject(JsonConvert.SerializeObject(new { Options = new { Dither = enabled } }), item);
+
+            item.Options.DitherStrategy.Should().Be(expected);
+            item.Options.DitherInterval.Should().Be(3);
+            item.Options.DitherBelowSunAltitude.Should().Be(3);
         }
 
         [Test]
@@ -1275,7 +1431,14 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             settings.LowerSunAltitude.Should().Be(0);
             settings.UpperSunAltitude.Should().Be(15);
             settings.Dither.Should().BeFalse();
+            settings.DitherStrategy.Should().Be(SkyFlatDitherStrategy.Never);
+            History.Dither = true;
+            var legacy = LoadLegacy(History, "DitherStrategy", "DitherInterval", "DitherBelowSunAltitude");
+            legacy.DitherStrategy.Should().Be(SkyFlatDitherStrategy.EverySavedFrame);
+            legacy.DitherInterval.Should().Be(3);
+            legacy.DitherBelowSunAltitude.Should().Be(3);
             settings.CloudThresholdPercent.Should().Be(15);
+
             var missing = LoadLegacy(History, "UpperSunAltitude", "LowerSunAltitude", "CloudThresholdPercent");
             missing.LowerSunAltitude.Should().Be(0);
             missing.UpperSunAltitude.Should().Be(15);

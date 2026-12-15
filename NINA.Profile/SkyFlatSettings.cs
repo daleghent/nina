@@ -8,15 +8,26 @@ namespace NINA.Profile {
         SkyFlatSettings SkyFlats { get; }
     }
 
+    public enum SkyFlatDitherStrategy {
+        Never = 0,
+        EverySavedFrame = 1,
+        EveryNSavedFrames = 2,
+        Automatic = 3
+    }
+
     [DataContract, ObservableObject]
     public partial class SkyFlatSessionOptions {
         private const double DefaultUpperSunAltitude = 15;
         private const double DefaultCloudThresholdPercent = 15;
+        private const int DefaultDitherInterval = 3;
+        private const double DefaultDitherBelowSunAltitude = 3;
 
         [OnDeserializing]
         private void InitializeOptions(StreamingContext context) {
             UpperSunAltitude = DefaultUpperSunAltitude;
             CloudThresholdPercent = DefaultCloudThresholdPercent;
+            DitherInterval = DefaultDitherInterval;
+            DitherBelowSunAltitude = DefaultDitherBelowSunAltitude;
             PointingAltitude = 75;
             RecenterTolerance = 1;
         }
@@ -39,8 +50,26 @@ namespace NINA.Profile {
         [DataMember, ObservableProperty]
         public partial bool AutomaticOrder { get; set; }
 
+        // Older profiles, sequences and plugins use the switch. Reading it after the
+        // strategy during deserialization must preserve an already selected cadence.
+        [DataMember]
+        public bool Dither {
+            get => DitherStrategy != SkyFlatDitherStrategy.Never;
+            set {
+                if (value != Dither) {
+                    DitherStrategy = value ? SkyFlatDitherStrategy.EverySavedFrame : SkyFlatDitherStrategy.Never;
+                }
+            }
+        }
+
+        [DataMember, ObservableProperty, NotifyPropertyChangedFor(nameof(Dither))]
+        public partial SkyFlatDitherStrategy DitherStrategy { get; set; }
+
         [DataMember, ObservableProperty]
-        public partial bool Dither { get; set; }
+        public partial int DitherInterval { get; set; } = DefaultDitherInterval;
+
+        [DataMember, ObservableProperty]
+        public partial double DitherBelowSunAltitude { get; set; } = DefaultDitherBelowSunAltitude;
 
         [DataMember, ObservableProperty]
         public partial double CloudThresholdPercent { get; set; } = DefaultCloudThresholdPercent;
@@ -60,7 +89,9 @@ namespace NINA.Profile {
         public SkyFlatSessionOptions Copy() {
             return new SkyFlatSessionOptions {
                 Dawn = Dawn,
-                Dither = Dither,
+                DitherStrategy = DitherStrategy,
+                DitherInterval = DitherInterval,
+                DitherBelowSunAltitude = DitherBelowSunAltitude,
                 CloudThresholdPercent = CloudThresholdPercent,
                 AutomaticPointing = AutomaticPointing,
                 UnparkBeforeSlew = UnparkBeforeSlew,

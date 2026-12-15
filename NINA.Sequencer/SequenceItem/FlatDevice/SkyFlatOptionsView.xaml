@@ -3,6 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     x:Name="OptionsEditor"
     xmlns:sys="clr-namespace:System;assembly=mscorlib"
+    xmlns:profile="clr-namespace:NINA.Profile;assembly=NINA.Profile"
     xmlns:ninactrl="clr-namespace:NINA.CustomControlLibrary;assembly=NINA.CustomControlLibrary"
     xmlns:ns="clr-namespace:NINA.Core.Locale;assembly=NINA.Core">
     <StackPanel>
@@ -62,9 +63,46 @@
             <CheckBox x:Name="AutomaticOrderSwitch" DockPanel.Dock="Right" IsChecked="{Binding AutomaticOrder}" AutomationProperties.Name="{ns:Loc LblSkyFlatAutomaticOrder}" />
             <Label Content="{ns:Loc LblSkyFlatAutomaticOrder}" Target="{Binding ElementName=AutomaticOrderSwitch}" />
         </DockPanel>
-        <DockPanel Margin="0,1" ToolTip="{ns:Loc LblSkyFlatDitherTip}">
-            <CheckBox x:Name="DitherSwitch" DockPanel.Dock="Right" IsChecked="{Binding Dither}" AutomationProperties.Name="{ns:Loc LblSkyFlatDither}" />
-            <Label Content="{ns:Loc LblSkyFlatDither}" Target="{Binding ElementName=DitherSwitch}" />
+        <DockPanel Margin="0,1" ToolTip="{ns:Loc LblSkyFlatDitherStrategyTip}">
+            <ComboBox x:Name="DitherStrategy" DockPanel.Dock="Right" MinWidth="155"
+                      SelectedValuePath="Tag" SelectedValue="{Binding DitherStrategy, Mode=TwoWay}"
+                      AutomationProperties.Name="{ns:Loc LblSkyFlatDitherStrategy}">
+                <ComboBoxItem Tag="{x:Static profile:SkyFlatDitherStrategy.Never}" Content="{ns:Loc LblSkyFlatDitherNever}" />
+                <ComboBoxItem Tag="{x:Static profile:SkyFlatDitherStrategy.EverySavedFrame}" Content="{ns:Loc LblSkyFlatDitherEveryFrame}" />
+                <ComboBoxItem Tag="{x:Static profile:SkyFlatDitherStrategy.EveryNSavedFrames}" Content="{ns:Loc LblSkyFlatDitherEveryN}" />
+                <ComboBoxItem Tag="{x:Static profile:SkyFlatDitherStrategy.Automatic}" Content="{ns:Loc LblSkyFlatDitherAutomatic}" />
+            </ComboBox>
+            <Label Content="{ns:Loc LblSkyFlatDitherStrategy}" Target="{Binding ElementName=DitherStrategy}" />
+        </DockPanel>
+        <DockPanel Margin="16,1,0,1" ToolTip="{ns:Loc LblSkyFlatDitherIntervalTip}">
+            <DockPanel.Style>
+                <Style TargetType="DockPanel">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding DitherStrategy}" Value="{x:Static profile:SkyFlatDitherStrategy.EveryNSavedFrames}">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </DockPanel.Style>
+            <TextBox x:Name="DitherInterval" DockPanel.Dock="Right" Width="85"
+                     Text="{Binding DitherInterval, UpdateSourceTrigger=PropertyChanged}" />
+            <Label Content="{ns:Loc LblSkyFlatDitherInterval}" Target="{Binding ElementName=DitherInterval}" />
+        </DockPanel>
+        <DockPanel Margin="16,1,0,1" ToolTip="{ns:Loc LblSkyFlatDitherAltitudeTip}">
+            <DockPanel.Style>
+                <Style TargetType="DockPanel">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding DitherStrategy}" Value="{x:Static profile:SkyFlatDitherStrategy.Automatic}">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </DockPanel.Style>
+            <ninactrl:UnitTextBox x:Name="DitherBelowSunAltitude" DockPanel.Dock="Right" Width="85"
+                                  Text="{Binding DitherBelowSunAltitude, UpdateSourceTrigger=PropertyChanged}" Unit="°" />
+            <Label Content="{ns:Loc LblSkyFlatDitherAltitude}" Target="{Binding ElementName=DitherBelowSunAltitude}" />
         </DockPanel>
         <Grid Margin="0,4">
             <Grid.ColumnDefinitions>

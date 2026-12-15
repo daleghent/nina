@@ -61,7 +61,16 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 return Loc.Instance["LblSkyFlatInvalidCloudThreshold"];
             }
 
-            if (!OptionsValid(options) || rows.Any(x => !x.IsValid)
+            if (options.DitherStrategy == SkyFlatDitherStrategy.EveryNSavedFrames && options.DitherInterval < 1) {
+                return Loc.Instance["LblSkyFlatInvalidDitherInterval"];
+            }
+
+            if (options.DitherStrategy == SkyFlatDitherStrategy.Automatic
+                && options.DitherBelowSunAltitude is not (>= -90 and <= 90)) {
+                return Loc.Instance["LblSkyFlatInvalidDitherAltitude"];
+            }
+
+            if (!OptionsValid(options) || !Enum.IsDefined(options.DitherStrategy) || rows.Any(x => !x.IsValid)
                 || rows.Select(x => x.FilterId).Distinct().Count() != rows.Count) {
                 return Loc.Instance["LblSkyFlatInvalidSession"];
             }
@@ -75,18 +84,19 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 return Loc.Instance["LblSkyFlatFilterUnavailable"];
             }
 
-            if (options.AutomaticPointing || options.Dither || options.ParkAfterSession) {
+            bool mayDither = SkyFlatPointing.MayDither(options);
+            if (options.AutomaticPointing || mayDither || options.ParkAfterSession) {
                 var mount = telescope.GetInfo();
                 if (!mount.Connected) {
                     return Loc.Instance["LblTelescopeNotConnected"];
                 }
 
                 bool canUnpark = options.AutomaticPointing && options.UnparkBeforeSlew;
-                if (mount.AtPark && !canUnpark && (options.AutomaticPointing || options.Dither)) {
+                if (mount.AtPark && !canUnpark && (options.AutomaticPointing || mayDither)) {
                     return Loc.Instance["LblSkyFlatMountUnavailable"];
                 }
 
-                if (options.Dither && !mount.CanPulseGuide) {
+                if (mayDither && !mount.CanPulseGuide) {
                     return Loc.Instance["Lbl_SequenceItem_FlatDevice_SkyFlat_Validation_Dither_CannotPulseGuide"];
                 }
             }
@@ -152,7 +162,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             }
 
             bool needsWheel = rows.Any(x => x.FilterId != Guid.Empty);
-            bool needsMount = snapshot.AutomaticPointing || snapshot.Dither || snapshot.ParkAfterSession;
+            bool needsMount = snapshot.AutomaticPointing || SkyFlatPointing.MayDither(snapshot) || snapshot.ParkAfterSession;
             string summary = null;
 
             try {
@@ -180,9 +190,15 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                         throw new SequenceEntityFailedException(issue);
                     }
 
+                    var strategy = snapshot.DitherStrategy switch {
+                        SkyFlatDitherStrategy.EveryNSavedFrames => $"every {snapshot.DitherInterval} saved frames",
+                        SkyFlatDitherStrategy.Automatic => $"automatic below {snapshot.DitherBelowSunAltitude}°",
+                        _ => snapshot.DitherStrategy.ToString()
+                    };
+
                     Logger.Info($"Sky flat session {run.Id} starting. Twilight={(snapshot.Dawn ? "Dawn" : "Dusk")}, " +
                         $"Sun altitude={snapshot.LowerSunAltitude}° to {snapshot.UpperSunAltitude}°, " +
-                        $"dither={snapshot.Dither}, cloud threshold={snapshot.CloudThresholdPercent}%, filters={Counts(rows)}");
+                        $"dither={strategy}, cloud threshold={snapshot.CloudThresholdPercent}%, filters={Counts(rows)}");
                     summary = await Acquire(snapshot, rows, run, armed, targetName, note, metadata, source, progress,
                         waitWhilePaused, preview ?? imaging, pointing, monitor, active.Token);
                 } finally {
@@ -272,7 +288,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             double preparationSeconds = Math.Max(30, profile.TelescopeSettings.SettleTime);
             probeStart = probeStart.AddSeconds(-preparationSeconds);
             var first = true;
-            var dither = false;
+            long saved = candidates.Sum(c => (long)c.Row.Saved);
+            long requested = candidates.Sum(c => (long)c.Row.Count);
             double overhead = 1;
             double switchTime = 0;
             while (Now < window.EndUtc) {
@@ -346,9 +363,19 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     switchTime = (Now - now).TotalSeconds;
                 }
 
-                await pointing.Prepare(options, site, Now, first, options.Dither && dither, progress, token);
+                // A filter change or pause can cross the automatic threshold after a save.
+                var prepareTime = Now;
+                if (prepareTime >= window.EndUtc) {
+                    break;
+                }
+
+                bool dither = run.DitherPending && SkyFlatPointing.MayDither(options)
+                    && (options.DitherStrategy != SkyFlatDitherStrategy.Automatic
+                        || Sun(prepareTime) < options.DitherBelowSunAltitude);
+                await pointing.Prepare(options, site, prepareTime, first, dither, progress, token);
                 first = false;
-                dither = false;
+                run.DitherPending = false;
+
                 CheckEquipment(selected, pointing, token);
                 pointing.CheckEnclosure();
                 if (selected.Filter != null && wheel.GetInfo().SelectedFilter?.Position != selected.Position) {
@@ -428,8 +455,12 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     metadata?.Invoke(info);
                     await ((IConfirmedImageSave)saving).SaveAndWait(frame.Data, frame.Prepared, progress, token);
                     selected.CreditSavedFrame();
+
+                    saved++;
+                    run.DitherPending = saved < requested && SkyFlatPointing.MayDither(options)
+                        && (options.DitherStrategy != SkyFlatDitherStrategy.EveryNSavedFrames
+                            || saved % options.DitherInterval == 0);
                     ReportProgress(actualExposure);
-                    dither = true;
                 } else {
                     await frame.Prepared;
                 }
@@ -590,6 +621,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
     public sealed class SkyFlatRun {
         // Retain parking across live retries only. Loading saved progress must never start motion.
         internal bool ParkPending { get; set; }
+
+        // Consume once when preparing the next frame, including after a sequencer retry.
+        public bool DitherPending { get; set; }
 
         public Guid Id { get; set; } = Guid.NewGuid();
         public Guid? ProfileId { get; set; }

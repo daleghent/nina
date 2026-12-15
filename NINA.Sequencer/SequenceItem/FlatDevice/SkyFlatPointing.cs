@@ -17,6 +17,10 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         IDomeFollower follower, IGuiderMediator guider, ISafetyMonitorMediator safety) : IDisposable {
         private DirectGuider direct;
 
+        internal static bool MayDither(SkyFlatSessionOptions options) =>
+            options.Dither && (options.DitherStrategy != SkyFlatDitherStrategy.Automatic
+                || options.DitherBelowSunAltitude > options.LowerSunAltitude);
+
         public void Dispose() {
             direct?.Disconnect();
             direct?.Dispose();
@@ -223,7 +227,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             }
 
             var mount = telescope.GetInfo();
-            if (mount.Slewing || (options.AutomaticPointing || options.Dither) && (!mount.Connected || mount.AtPark)) {
+            if (mount.Slewing || (options.AutomaticPointing || MayDither(options)) && (!mount.Connected || mount.AtPark)) {
                 throw new SequenceEntityFailedException(Loc.Instance["LblSkyFlatMountUnavailable"]);
             }
 

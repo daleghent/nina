@@ -8559,11 +8559,41 @@ This is useful when a built-in trigger has the timing you need, but you want cus
   <data name="LblSkyFlatPointingTip" xml:space="preserve">
     <value>Slew opposite the Sun before metering and recenter as the sky moves. Turn off to use the current pointing.</value>
   </data>
-  <data name="LblSkyFlatDither" xml:space="preserve">
-    <value>Dither between saved flats</value>
+  <data name="LblSkyFlatDitherStrategy" xml:space="preserve">
+    <value>Dither strategy</value>
   </data>
-  <data name="LblSkyFlatDitherTip" xml:space="preserve">
-    <value>Shift stars across the sensor after each saved flat using mount pulse guiding and the profile’s settling time. Turn off to skip this movement and wait.</value>
+  <data name="LblSkyFlatDitherStrategyTip" xml:space="preserve">
+    <value>Shift stars across the sensor between flats. Each dither uses the profile’s mount pulse and settling settings. Automatic dithers only while the Sun is below the chosen altitude.</value>
+  </data>
+  <data name="LblSkyFlatDitherNever" xml:space="preserve">
+    <value>Never</value>
+  </data>
+  <data name="LblSkyFlatDitherEveryFrame" xml:space="preserve">
+    <value>Every saved frame</value>
+  </data>
+  <data name="LblSkyFlatDitherEveryN" xml:space="preserve">
+    <value>Every N saved frames</value>
+  </data>
+  <data name="LblSkyFlatDitherAutomatic" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="LblSkyFlatDitherInterval" xml:space="preserve">
+    <value>Saved frames per dither (N)</value>
+  </data>
+  <data name="LblSkyFlatDitherIntervalTip" xml:space="preserve">
+    <value>Count saved frames across all filters. Rejected frames and failed saves do not count.</value>
+  </data>
+  <data name="LblSkyFlatDitherAltitude" xml:space="preserve">
+    <value>Dither below Sun altitude</value>
+  </data>
+  <data name="LblSkyFlatDitherAltitudeTip" xml:space="preserve">
+    <value>After a saved flat, dither before the next attempt only if the Sun is below this altitude. Use negative values for altitudes below the horizon.</value>
+  </data>
+  <data name="LblSkyFlatInvalidDitherInterval" xml:space="preserve">
+    <value>Set the number of saved frames per dither to a whole number of at least 1.</value>
+  </data>
+  <data name="LblSkyFlatInvalidDitherAltitude" xml:space="preserve">
+    <value>Set the Sun altitude for automatic dithering between −90° and +90°.</value>
   </data>
   <data name="LblSkyFlatCloudThreshold" xml:space="preserve">
     <value>Cloud rejection threshold</value>
