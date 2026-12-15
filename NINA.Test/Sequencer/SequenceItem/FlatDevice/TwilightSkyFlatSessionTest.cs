@@ -553,6 +553,23 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         }
 
         [Test]
+        public async Task SessionReachesAForecastStartBetweenClockTicks() {
+            // A trained forecast puts the first probe at a solar-altitude crossing found to sub-millisecond
+            // precision. Waiting for it must still advance the clock, which counts whole milliseconds.
+            options.CloudThresholdPercent = 0;
+            const double slope = -1.22421; // pyobs §3.3.2, clear filter, 1x1, log exposure per degree.
+            mean = sequence => IntegratedMean(sequence, altitude => 0.25 * Math.Exp(slope * (altitude - 5)));
+            await Run([new SkyFlatFilter { Minimum = 1, Maximum = 30, Count = 3 }]);
+
+            clock.Utc = Anchor.AddDays(1);
+            var row = new SkyFlatFilter { Minimum = 1, Maximum = 30, Count = 1 };
+            using var hang = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await Run([row], token: hang.Token);
+
+            row.Saved.Should().Be(1);
+        }
+
+        [Test]
         public async Task CorrectionBeyondTheExposureLimitIsClampedOnlyAfterFollowingTheTwilight() {
             // At dawn a reading too dim for the maximum can be in range by the next exposure.
             const double slope = -1.22421;

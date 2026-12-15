@@ -313,7 +313,10 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 if (next > now) {
                     monitor?.Select(null);
                     progress?.Report(new ApplicationStatus { Source = source, Status = Label("LblSkyFlatWaiting", next.ToLocalTime()) });
-                    await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, (new[] { next, window.EndUtc }.Min() - now).TotalSeconds)), Clock, token);
+                    // Timers count whole milliseconds. A shorter wait for a forecast time between ticks would
+                    // return at once and spin without the clock reaching it.
+                    var wait = Math.Min(30000, (new[] { next, window.EndUtc }.Min() - now).TotalMilliseconds);
+                    await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait)), Clock, token);
                     continue;
                 }
 
