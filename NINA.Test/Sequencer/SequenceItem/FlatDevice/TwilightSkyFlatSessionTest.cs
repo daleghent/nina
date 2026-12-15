@@ -395,6 +395,34 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             check.SuspectChangePercent(changedGain, fit).Should().BeNull();
         }
 
+        [Test]
+        public void ContinuedTwilightTrendConfirmsASuspectReadingWithoutAFittedSlope() {
+            var check = new SkyFlatCloudCheck(15);
+            var reference = new SkyFlatObservation(Guid.NewGuid(), Guid.Empty, "L", "camera", 35, -105, 0, false, 0, 0, 1, 1, 0,
+                Anchor, 3, 75, 90, 20, 0.1, 120, 0.5, 30000, 16, SkyFlatOutcome.Accepted, null);
+
+            SkyFlatObservation Next(SkyFlatObservation previous) => previous with {
+                StartUtc = previous.StartUtc.AddSeconds(45),
+                SolarAltitude = previous.SolarAltitude - 0.2,
+                Mean = previous.Mean * Math.Exp(-1.22421 * 0.2)
+            };
+
+            check.SuspectChangePercent(reference, null).Should().BeNull();
+            var suspect = Next(reference);
+            check.SuspectChangePercent(suspect, null).Should().BeLessThan(-15);
+            var confirmation = Next(suspect);
+            check.SuspectChangePercent(confirmation, null).Should().BeNull();
+            check.SuspectChangePercent(Next(confirmation), null).Should().BeNull();
+
+            // A sudden step implies an implausible twilight slope and still needs a stable confirmation.
+            var cloud = Next(confirmation) with { SolarAltitude = confirmation.SolarAltitude - 0.005, Mean = confirmation.Mean * 0.7 };
+            var fresh = new SkyFlatCloudCheck(15);
+            fresh.SuspectChangePercent(confirmation, null).Should().BeNull();
+            fresh.SuspectChangePercent(cloud, null).Should().BeLessThan(-15);
+            fresh.SuspectChangePercent(cloud with { StartUtc = cloud.StartUtc.AddSeconds(2), SolarAltitude = cloud.SolarAltitude - 0.005, Mean = cloud.Mean * 0.7 }, null)
+                .Should().BeLessThan(-15);
+        }
+
         [TestCase(-1)]
         [TestCase(101)]
         [TestCase(double.NaN)]

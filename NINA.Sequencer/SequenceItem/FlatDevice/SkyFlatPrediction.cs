@@ -5,6 +5,11 @@ using System.Linq;
 
 namespace NINA.Sequencer.SequenceItem.FlatDevice {
     internal sealed record SkyFlatPrediction(double SolarAltitude, double Exposure, double Slope) {
+        // The steepest log exposure change per degree of solar altitude accepted as twilight.
+        private const double SteepestSlope = -5;
+
+        public static bool IsPlausibleSlope(double slope) => double.IsFinite(slope) && slope >= SteepestSlope && slope < 0;
+
         public double At(double altitude) => Exposure * Math.Exp(Slope * (altitude - SolarAltitude));
 
         public double AltitudeAt(double exposure) => Slope < 0
@@ -41,7 +46,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
             slopes.Sort();
             double slope = slopes.Count >= 3 ? slopes[slopes.Count / 2] : 0;
-            if (slope is < -5 or >= 0 || !double.IsFinite(slope)) {
+            if (!IsPlausibleSlope(slope)) {
                 slope = 0;
             }
 
