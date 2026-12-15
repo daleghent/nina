@@ -41,6 +41,7 @@ using NUnit.Framework;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -425,6 +426,41 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("Save enqueue failed");
             sut.GetIterations().CompletedIterations.Should().Be(1);
             VerifyCaptureAndSaveCalls(replacementFrame ? 3 : 2, 2);
+        }
+
+        [Test]
+        public async Task Execute_RejectedFrame_KeepsNonLinearPredictionAfterRedetermination() {
+            SkyFlat sut = CreateCapturingSut(minExposure: 0.1, maxExposure: 1.0, iterations: 4);
+
+            // Accepted determination, rejected frame, accepted re-determination, then an in-tolerance frame below target.
+            SetupImageCaptureMeans(32767.5, 10000, 32767.5, 30000, 32767.5);
+
+            await sut.Execute(default, CancellationToken.None);
+
+            VerifyCaptureAndSaveCalls(5, 4);
+
+            List<double> exposureTimes = imagingMediatorMock.Invocations
+                .Where(x => x.Method.Name == nameof(IImagingMediator.CaptureImage))
+                .Select(x => ((CaptureSequence)x.Arguments[0]).ExposureTime)
+                .ToList();
+
+            // ADU scaling would predict 0.55 * 32767.5 / 30000 = 0.6007 s. The time-based model stays near the re-determined 0.55 s.
+            exposureTimes.Last().Should().BeApproximately(0.55, 0.01);
+        }
+
+        [Test]
+        public async Task Execute_DeterminationProgress_ReportsOneBasedAttemptOfTotalAttempts() {
+            SkyFlat sut = CreateCapturingSut(iterations: 1);
+            SetupImageCaptureMeans(32767.5);
+
+            List<string> statuses = new List<string>();
+            Mock<IProgress<ApplicationStatus>> progressMock = new Mock<IProgress<ApplicationStatus>>();
+            progressMock.Setup(x => x.Report(It.IsAny<ApplicationStatus>()))
+                .Callback<ApplicationStatus>(x => statuses.Add(x.Status));
+
+            await sut.Execute(progressMock.Object, CancellationToken.None);
+
+            statuses.Should().Contain(string.Format(Loc.Instance["Lbl_SequenceItem_FlatDevice_SkyFlat_DetermineTime"], 0.5, 1, 21));
         }
 
         [TestCase(38565.52392488801)]

@@ -390,7 +390,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                         Logger.Info($"Exposure too dim at {exposureTime}s. ADU measured at: {DeterminedHistogramADU}. Retrying with higher exposure time");
                         currentMin = exposureTime;
                         break;
-                    case HistogramMath.ExposureAduState:
+                    case HistogramMath.ExposureAduState.ExposureAboveUpperBound:
                         Logger.Info($"Exposure too bright at {exposureTime}s. ADU measured at: {DeterminedHistogramADU}. Retrying with lower exposure time");
                         currentMax = exposureTime;
                         break;

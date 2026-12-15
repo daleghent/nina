@@ -224,6 +224,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 todayTwilight = twilightCalculator.GetTwilightDuration(DateTime.Now, profileService.ActiveProfile.AstrometrySettings.Latitude, profileService.ActiveProfile.AstrometrySettings.Longitude, 0d).TotalMilliseconds;
 
                 Logger.Info($"Determining Sky Flat Exposure Time. Min {MinExposure}, Max {MaxExposure}, Target {HistogramTargetPercentage * 100}%, Tolerance {HistogramTolerancePercentage * 100}%");
+
+                // Linearity is assumed for each run. A re-determination after an out-of-tolerance frame must keep a non-linear verdict.
+                cameraIsLinear = true;
                 var exposureDetermination = await DetermineExposureTime(MinExposure, MaxExposure, progress, token);
 
                 if (exposureDetermination is null) {
@@ -243,17 +246,17 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
         private async Task<SkyFlatExposureDetermination> DetermineExposureTime(double initialMin, double initialMax, IProgress<ApplicationStatus> progress, CancellationToken ct, double lastTime = 0) {
             const double TOLERANCE = 0.00001;
+            const int MAX_ATTEMPTS = 21;
 
             var currentMin = initialMin;
             var currentMax = initialMax;
             var lastExposureTime = 0d;
             var determinedHistogramADUpercentage = 0d;
-            cameraIsLinear = true;
             const int MAX_LINEAR_TEST_ATTEMPTS = 3;
             int linearTestAttempts = 0;
             double _targetADU = 0;
             var exposureAduPairs = new List<(double exposure, double adu)>();
-            for (var iterations = 0; iterations <= 20; iterations++) {
+            for (var iterations = 0; iterations < MAX_ATTEMPTS; iterations++) {
                 var exposureTime = Math.Round((currentMax + currentMin) / 2d, 5);
 
                 // If this is the first iteration and the last time is not 0, use the last time as the initial exposure time
@@ -272,13 +275,11 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     }
                 }
 
-                if (Math.Abs(exposureTime - initialMin) < TOLERANCE || Math.Abs(exposureTime - initialMax) < TOLERANCE) {
-                    // If the exposure time is equal to the min/max and not yield a result it will be skip any more unnecessary attempts
-                    iterations = 20;
-                }
+                // If the exposure time is equal to the min/max and does not yield a result, skip any further attempts
+                var isBoundaryExposure = Math.Abs(exposureTime - initialMin) < TOLERANCE || Math.Abs(exposureTime - initialMax) < TOLERANCE;
 
                 progress?.Report(new ApplicationStatus() {
-                    Status = string.Format(Loc.Instance["Lbl_SequenceItem_FlatDevice_SkyFlat_DetermineTime"], Math.Round(exposureTime,5), iterations, 20),
+                    Status = string.Format(Loc.Instance["Lbl_SequenceItem_FlatDevice_SkyFlat_DetermineTime"], Math.Round(exposureTime, 5), iterations + 1, MAX_ATTEMPTS),
                     Source = Loc.Instance["Lbl_SequenceItem_FlatDevice_SkyFlat_Name"]
                 });
 
@@ -335,10 +336,14 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                         currentMin = exposureTime;
                         break;
 
-                    case HistogramMath.ExposureAduState:
+                    case HistogramMath.ExposureAduState.ExposureAboveUpperBound:
                         Logger.Info($"Exposure too bright at {Math.Round(exposureTime, 5)}s. ADU measured at: {DeterminedHistogramADU}. Retrying with lower exposure time");
                         currentMax = exposureTime;
                         break;
+                }
+
+                if (isBoundaryExposure) {
+                    break;
                 }
             }
             if (Math.Abs(initialMax - currentMin) < TOLERANCE) {
@@ -609,8 +614,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                             exposureDetermination.GetElapsedTime().TotalSeconds, mean));
 
                         cameraIsLinear = false;
-                            
+
                         exposureDetermination = await DetermineExposureTime(MinExposure, MaxExposure, progress, token, time);
+                        exposureDetermination.CameraIsLinear = cameraIsLinear;
                         GetIterations().CompletedIterations++;
                         continue;
                 }
