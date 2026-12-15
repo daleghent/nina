@@ -16,6 +16,7 @@ using Newtonsoft.Json;
 using NINA.Core.Utility;
 using System;
 using System.Runtime.Serialization;
+using System.Xml.Serialization;
 
 namespace NINA.Core.Model.Equipment {
 
@@ -35,6 +36,8 @@ namespace NINA.Core.Model.Equipment {
 
         [DataMember]
         [JsonProperty]
+        // Legacy XML sequences cannot set this. Their filters are matched to profile filters after loading.
+        [XmlIgnore]
         public Guid SkyFlatId { get; private set; } = Guid.NewGuid();
 
         [DataMember]
