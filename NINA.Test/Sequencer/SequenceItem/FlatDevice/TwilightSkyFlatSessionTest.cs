@@ -569,6 +569,33 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             row.Saved.Should().Be(1);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ProbingStartsEarlyEnoughForATwilightThatOpensBeforeTheForecast(bool dawn) {
+            // Tonight's window opens before the trained forecast: haze at dusk lets the minimum exposure reach
+            // the target sooner, and a clearer dawn lets the maximum exposure do so. Probing must begin ahead of
+            // the forecast opening, as pyobs does (Husser et al. 2022, section 3.3.2).
+            options.Dawn = dawn;
+            options.CloudThresholdPercent = 0;
+            const double slope = -1.22421; // pyobs §3.3.2, clear filter, 1x1, log exposure per degree.
+            double limit = dawn ? 30 : 1;
+            double clear = dawn ? 120 : 0.25;
+            double transparency = 1;
+            mean = sequence => IntegratedMean(sequence, altitude => clear * Math.Exp(slope * (altitude - 5)) / transparency);
+            await Run([new SkyFlatFilter { Minimum = 1, Maximum = 30, Count = 3 }]);
+
+            transparency = dawn ? 1.5 : 0.6;
+            clock.Utc = Anchor.AddDays(1);
+            var row = new SkyFlatFilter { Minimum = 1, Maximum = 30, Count = 1 };
+            await Run([row]);
+
+            // The Sun altitude where the limiting exposure first reaches the target tonight.
+            double opening = 5 + Math.Log(limit * transparency / clear) / slope;
+            row.Saved.Should().Be(1);
+            var accepted = History.Observations.Single(x => x.StartUtc >= Anchor.AddDays(1) && x.Outcome == SkyFlatOutcome.Accepted);
+            Math.Abs(accepted.SolarAltitude - opening).Should().BeLessThan(0.15);
+        }
+
         [Test]
         public async Task CorrectionBeyondTheExposureLimitIsClampedOnlyAfterFollowingTheTwilight() {
             // At dawn a reading too dim for the maximum can be in range by the next exposure.

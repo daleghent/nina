@@ -28,6 +28,11 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         IDomeFollower follower, IGuiderMediator guider, ISafetyMonitorMediator safety) {
         private readonly SemaphoreSlim ownership = new(1, 1);
 
+        // Husser et al. 2022 (pyobs, section 3.3.2) start test exposures when the estimate reaches half the
+        // minimum exposure at dusk. Dawn swaps the limits and comparisons, which gives twice the maximum.
+        // The margin covers a twilight brighter or dimmer than the training predicts.
+        private const double ProbeLead = 2;
+
         internal TimeProvider Clock { get; init; } = TimeProvider.System;
         internal Func<DateTime, ObserverInfo, double> Altitude { get; init; } = AstroUtil.GetSunAltitude;
         internal Func<CancellationToken, bool> ConfirmOpenShutter { get; init; } = token =>
@@ -283,7 +288,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
             monitor?.Start(window, Sun, candidates.Select(Estimate).ToArray());
 
-            var probeStart = candidates.Select(c => window.Crossing(c.Prediction?.AltitudeAt(options.Dawn ? c.Maximum : c.Minimum) ?? double.NaN, Sun)
+            var probeStart = candidates.Select(c => window.Crossing(
+                    c.Prediction?.AltitudeAt(options.Dawn ? c.Maximum * ProbeLead : c.Minimum / ProbeLead) ?? double.NaN, Sun)
                 ?? window.StartUtc).Min();
             double preparationSeconds = Math.Max(30, profile.TelescopeSettings.SettleTime);
             probeStart = probeStart.AddSeconds(-preparationSeconds);
