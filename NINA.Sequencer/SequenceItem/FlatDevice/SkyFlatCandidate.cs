@@ -83,7 +83,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
         public void UpdatePrediction(SkyFlatObservation[] observations, Guid session) {
             var matches = Matches(observations).ToArray();
-            var slope = SkyFlatPrediction.Fit(matches, session)?.Slope ?? 0;
+            var slope = SkyFlatPrediction.Fit(matches, session)?.Slope ?? SkyFlatPrediction.PublishedSlope;
             Pedestal = Math.Min(SkyFlatPrediction.EstimatePedestal(SameCamera(observations), slope), Row.Target / 2);
             Prediction = SkyFlatPrediction.Fit(matches, session, Pedestal);
         }
@@ -117,8 +117,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         // A correction from a rejected reading applies to the sky at the middle of that reading. Carry it to
         // the middle of the next exposure along the fitted twilight slope so metering does not lag a changing sky.
         private double ProbeTrend(double altitude) {
-            var slope = Prediction?.Slope ?? 0;
-            return SkyFlatPrediction.IsPlausibleSlope(slope) ? Math.Exp(slope * (altitude - nextProbeAltitude)) : 1;
+            var slope = Prediction?.Slope ?? SkyFlatPrediction.PublishedSlope;
+            return Math.Exp(slope * (altitude - nextProbeAltitude));
         }
 
         public bool InRange(double altitude) {

@@ -8,6 +8,13 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         // The steepest log exposure change per degree of solar altitude accepted as twilight.
         private const double SteepestSlope = -5;
 
+        /// <summary>
+        /// Log exposure change per degree of solar altitude used until a setup's own twilights give a slope.
+        /// The mean of published fits: Wei et al. 2014 (arXiv:1407.8283) eq. 1, 0.415 dex per degree in i',
+        /// and Husser et al. 2022 (pyobs, Front. Astron. Space Sci. 9:891486) section 3.3.2, Clear at 1x1, 2x2 and 3x3.
+        /// </summary>
+        public static readonly double PublishedSlope = -(0.415 * Math.Log(10) + 1.22421 + 0.99118 + 1.14748) / 4;
+
         public static bool IsPlausibleSlope(double slope) => double.IsFinite(slope) && slope >= SteepestSlope && slope < 0;
 
         public double At(double altitude) => Exposure * Math.Exp(Slope * (altitude - SolarAltitude));
@@ -46,9 +53,10 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             }
 
             slopes.Sort();
-            double slope = slopes.Count >= 3 ? slopes[slopes.Count / 2] : 0;
+            // The twilight never holds still, so a missing or implausible fit falls back to the published rate.
+            double slope = slopes.Count >= 3 ? slopes[slopes.Count / 2] : PublishedSlope;
             if (!IsPlausibleSlope(slope)) {
-                slope = 0;
+                slope = PublishedSlope;
             }
 
             var last = points[^1];

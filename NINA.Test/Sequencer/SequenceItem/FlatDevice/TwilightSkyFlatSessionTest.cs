@@ -324,8 +324,9 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             controller.Validate(options, [row]).Should().Be(Loc.Instance["LblSkyFlatInvalidSession"]);
         }
 
+        // Both readings lie within the ADU tolerance, and the change exceeds the threshold after the twilight trend.
         [TestCase(30000, 35500)]
-        [TestCase(35500, 30000)]
+        [TestCase(35900, 30000)]
         public async Task SuspectInBandFrameIsRecheckedWithoutSavingOrTraining(double baseline, double cloud) {
             var row = new SkyFlatFilter { Minimum = 1, Maximum = 1, Count = 2 };
             mean = _ => captured.Count == 2 ? cloud : baseline;
@@ -439,8 +440,9 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             var candidate = new SkyFlatCandidate(row, null, camera, null,
                 SkyFlatSessionController.Site(profile), options);
 
+            // Before any fit, the correction follows the published twilight rate.
             candidate.Measured(sample, Anchor);
-            candidate.Exposure(sample.SolarAltitude - 0.5).Should().BeApproximately(20, 1e-9);
+            candidate.Exposure(sample.SolarAltitude - 0.5).Should().BeApproximately(20 * Math.Exp(-0.5 * SkyFlatPrediction.PublishedSlope), 1e-9);
 
             candidate.UpdatePrediction([
                 sample with { SolarAltitude = sample.SolarAltitude + 1, Exposure = 10 * Math.Exp(slope), StartUtc = sample.StartUtc.AddMinutes(-4) },
@@ -532,6 +534,24 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             SkyFlatPrediction.EstimatePedestal([probe, next with { Mean = 65000 }], slope).Should().Be(0);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task FirstTwilightFollowsThePublishedSlopeUntilItsOwnFitHasOne(bool dawn) {
+            // No training. Frames about 20 s apart change the sky by 5% each, and the fit needs readings
+            // 0.15° apart before it has a slope. Treating the sky as static meanwhile lets frames drift out of tolerance.
+            options.Dawn = dawn;
+            options.CloudThresholdPercent = 0;
+            const double slope = -1.22421; // pyobs §3.3.2, clear filter, 1x1, log exposure per degree.
+            mean = sequence => IntegratedMean(sequence, altitude => 20 * Math.Exp(slope * (altitude - 5)));
+            var row = new SkyFlatFilter { Minimum = 0.1, Maximum = 30, Count = 6 };
+
+            await Run([row]);
+
+            row.Saved.Should().Be(6);
+            History.Observations.OrderBy(x => x.StartUtc).SkipWhile(x => x.Outcome != SkyFlatOutcome.Accepted)
+                .Should().OnlyContain(x => x.Outcome == SkyFlatOutcome.Accepted);
+        }
+
         [Test]
         public async Task CorrectionBeyondTheExposureLimitIsClampedOnlyAfterFollowingTheTwilight() {
             // At dawn a reading too dim for the maximum can be in range by the next exposure.
@@ -560,10 +580,12 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             var reference = new SkyFlatObservation(Guid.NewGuid(), Guid.Empty, "L", "camera", 35, -105, 0, false, 0, 0, 1, 1, 0,
                 Anchor, 3, 75, 90, 20, 0.1, 120, 0.5, 30000, 16, SkyFlatOutcome.Accepted, null);
 
+            // A twilight much steeper than the published rate, so the published slope cannot explain it.
+            const double slope = -2.5;
             SkyFlatObservation Next(SkyFlatObservation previous) => previous with {
                 StartUtc = previous.StartUtc.AddSeconds(45),
                 SolarAltitude = previous.SolarAltitude - 0.2,
-                Mean = previous.Mean * Math.Exp(-1.22421 * 0.2)
+                Mean = previous.Mean * Math.Exp(slope * 0.2)
             };
 
             check.SuspectChangePercent(reference, null).Should().BeNull();

@@ -56,7 +56,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 return confirmedSlope.Value;
             }
 
-            return prediction != null && SkyFlatPrediction.IsPlausibleSlope(prediction.Slope) ? prediction.Slope : 0;
+            return prediction != null && SkyFlatPrediction.IsPlausibleSlope(prediction.Slope)
+                ? prediction.Slope
+                : SkyFlatPrediction.PublishedSlope;
         }
 
         private static bool Comparable(SkyFlatObservation previous, SkyFlatObservation sample) {
