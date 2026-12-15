@@ -112,6 +112,46 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             _ => 1
         };
 
+        // Relative transmission from the profile's type hint. Unclassified filters are never compared.
+        private int? Throughput => Filter?.FilterType switch {
+            FilterType.Narrowband => 0,
+            FilterType.Broadband => 1,
+            FilterType.Luminance => 2,
+            _ => null
+        };
+
+        /// <summary>
+        /// Whether a probe of another filter at its exposure limit shows that this filter cannot reach its
+        /// acceptance range now. A filter of a higher type passes more light, so it is at least as bright at
+        /// the same exposure, and a filter of a lower type is at least as dim. Filters of the same type can
+        /// differ in throughput and are not compared. Camera settings must match.
+        /// </summary>
+        public bool IsInfeasibleAfter(SkyFlatCandidate probed, SkyFlatObservation sample) {
+            if (ReferenceEquals(probed, this) || Row.Saved >= Row.Count || Throughput is not int own || probed.Throughput is not int other
+                || Camera != probed.Camera || Gain != probed.Gain || Offset != probed.Offset || ReadoutMode != probed.ReadoutMode
+                || Row.BinX != probed.Row.BinX || Row.BinY != probed.Row.BinY) {
+                return false;
+            }
+
+            if (sample.Outcome == SkyFlatOutcome.TooBright && sample.Exposure <= probed.Minimum) {
+                return own > other && Minimum >= sample.Exposure
+                    && Row.Target * (1 + Row.Tolerance) <= probed.Row.Target * (1 + probed.Row.Tolerance);
+            }
+
+            if (sample.Outcome == SkyFlatOutcome.TooDim && sample.Exposure >= probed.Maximum) {
+                return own < other && Maximum <= sample.Exposure
+                    && Row.Target * (1 - Row.Tolerance) >= probed.Row.Target * (1 - probed.Row.Tolerance);
+            }
+
+            return false;
+        }
+
+        /// <summary>Wait with the probed filter. The inference counts as metering for ordering.</summary>
+        public void DeferWith(SkyFlatCandidate probed) {
+            HasMetered = true;
+            DeferUntil(probed.ProbeAfter);
+        }
+
         public double Slack(double altitude, double rate, double overhead, double switchTime, TimeSpan remaining) {
             double seconds = remaining.TotalSeconds;
             double edge = Prediction?.AltitudeAt(dawn ? Minimum : Maximum) ?? double.NaN;
@@ -122,7 +162,11 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             return seconds - (Row.Count - Row.Saved) * (Exposure(altitude) + overhead) + switchTime;
         }
 
-        public void DeferUntil(DateTime time) => ProbeAfter = time;
+        public void DeferUntil(DateTime time) {
+            if (time > ProbeAfter) {
+                ProbeAfter = time;
+            }
+        }
 
         public void Measured(SkyFlatObservation sample, DateTime now) {
             HasMetered = true;

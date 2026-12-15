@@ -704,6 +704,43 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             controller.Forecast(options, [clear]).Single().Nights.Should().Be(1);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ProbeAtTheExposureLimitDefersFiltersOfTypesThatCannotYetSucceed(bool dawn) {
+            options.Dawn = dawn;
+            var clear = AddFilter("L", FilterType.Luminance);
+            var broad = AddFilter("B", FilterType.Broadband);
+            var narrow = AddFilter("Ha", FilterType.Narrowband);
+            var unknown = AddFilter("U", null);
+            var opens = Anchor.AddMinutes(1);
+            // Too bright at dusk and too dim at dawn for every filter until the window opens.
+            mean = _ => clock.Utc < opens ? (dawn ? 0 : 65535) : 32768;
+
+            await Run([clear, broad, narrow, unknown]);
+
+            // Only the filter passing the least light at dusk, or the most at dawn, and the unclassified
+            // filter are probed before the sky becomes usable.
+            var probes = History.Observations.OrderBy(x => x.StartUtc).ToList();
+            var opening = probes.FindIndex(x => x.Outcome == SkyFlatOutcome.Accepted);
+            opening.Should().BeGreaterThan(2);
+            probes.Take(opening).Select(x => x.FilterName).Distinct().Should().BeEquivalentTo(dawn ? "L" : "Ha", "U");
+            new[] { clear, broad, narrow, unknown }.Should().OnlyContain(x => x.Saved == 1);
+        }
+
+        [Test]
+        public async Task SameTypeOrShorterMinimumExposureDoesNotDeferOtherFilters() {
+            var first = AddFilter("Ha", FilterType.Narrowband);
+            var sameType = AddFilter("SII", FilterType.Narrowband);
+            var shorter = AddFilter("L", FilterType.Luminance);
+            shorter.Minimum = 0.5;
+            var opens = Anchor.AddMinutes(1);
+            mean = _ => clock.Utc < opens ? 65535 : 32768;
+
+            await Run([first, sameType, shorter]);
+
+            captured.Take(3).Select(x => x.FilterType.Name).Should().Equal("Ha", "SII", "L");
+        }
+
         [Test]
         public async Task MonitorIncludesOutOfToleranceProbesAndFreezesAtCancellation() {
             var row = new SkyFlatFilter { Minimum = 1, Maximum = 10, Count = 4 };

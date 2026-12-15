@@ -467,6 +467,13 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
                 training.Record(sample);
                 selected.Measured(sample, Now);
+                foreach (var other in candidates.Where(c => c.IsInfeasibleAfter(selected, sample))) {
+                    other.DeferWith(selected);
+                    Logger.Info($"Sky flat session {run.Id}: deferring {FilterName(other.Row)} until {other.ProbeAfter:O} " +
+                        $"because {FilterName(selected.Row)} passes {(sample.Outcome == SkyFlatOutcome.TooBright ? "less" : "more")} light " +
+                        $"and was {sample.Outcome} at its exposure limit");
+                }
+
                 selected.UpdatePrediction(training.Observations, run.Id);
                 monitor?.Record(sample, null, Estimate(selected));
                 overhead = Math.Max(0, (Now - now).TotalSeconds - exposure);

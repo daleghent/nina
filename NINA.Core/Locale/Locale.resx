@@ -8659,7 +8659,7 @@ This is useful when a built-in trigger has the timing you need, but you want cus
     <value>Cannot take a flat until the wheel reports a settled filter position.</value>
   </data>
   <data name="LblFilterTypeTip" xml:space="preserve">
-    <value>Choose a type to guide twilight ordering, or leave it blank. Opaque marks a light-blocking slot and excludes it from all flats.</value>
+    <value>Choose a type to guide twilight ordering and skip filters that cannot yet reach their target, or leave it blank. Narrowband passes the least light, then Broadband, then Luminance / Clear. Opaque marks a light-blocking slot and excludes it from all flats.</value>
   </data>
   <data name="LblSkyFlatModeTip" xml:space="preserve">
     <value>Choose Sky Flats to wait for twilight and automatically point the telescope opposite the Sun.</value>
