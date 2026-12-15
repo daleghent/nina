@@ -754,8 +754,9 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             var window = forecasts[0].Window;
             clock.Utc = Anchor;
             forecasts[0] = forecasts[0] with {
-                OpeningAltitude = dawn ? -5 : 25,
-                ClosingAltitude = dawn ? 25 : -5
+                // Both edges lie outside the default band of −12° to +15°.
+                OpeningAltitude = dawn ? -20 : 25,
+                ClosingAltitude = dawn ? 25 : -20
             };
             display.Start(window, Sun, forecasts);
             display.Tracks[0].Opening.Should().Be(window.StartUtc);
@@ -1512,7 +1513,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             }
 
             var settings = LoadLegacy((FlatWizardSettings)profile.FlatWizardSettings, "SkyFlats").SkyFlats;
-            settings.LowerSunAltitude.Should().Be(0);
+            settings.LowerSunAltitude.Should().Be(-12);
             settings.UpperSunAltitude.Should().Be(15);
             settings.Dither.Should().BeFalse();
             settings.DitherStrategy.Should().Be(SkyFlatDitherStrategy.Never);
@@ -1524,10 +1525,11 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             settings.CloudThresholdPercent.Should().Be(15);
 
             var missing = LoadLegacy(History, "UpperSunAltitude", "LowerSunAltitude", "CloudThresholdPercent");
-            missing.LowerSunAltitude.Should().Be(0);
+            missing.LowerSunAltitude.Should().Be(-12);
             missing.UpperSunAltitude.Should().Be(15);
             missing.CloudThresholdPercent.Should().Be(15);
-            settings.AutomaticOrder.Should().BeFalse();
+            LoadLegacy(History, "AutomaticOrder").AutomaticOrder.Should().BeTrue();
+            settings.AutomaticOrder.Should().BeTrue();
             settings.AutomaticPointing.Should().BeFalse();
             settings.UnparkBeforeSlew.Should().BeFalse();
             settings.OfferToOpenShutter.Should().BeFalse();
@@ -1539,7 +1541,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         }
 
         [TestCase(true, "LblSkyFlatUpperLimitReached", 15)]
-        [TestCase(false, "LblSkyFlatLowerLimitReached", 0)]
+        [TestCase(false, "LblSkyFlatLowerLimitReached", -12)]
         public async Task PauseCrossingTheSolarLimitCannotOpenAnotherShutter(bool dawn, string label, double limit) {
             options.Dawn = dawn;
             var row = new SkyFlatFilter { Count = 1 };

@@ -17,7 +17,10 @@ namespace NINA.Profile {
 
     [DataContract, ObservableObject]
     public partial class SkyFlatSessionOptions {
+        // Narrowband filters can need the bright sky near or above the horizon on fast optics, while
+        // broadband and luminance windows typically fall in civil and nautical twilight.
         private const double DefaultUpperSunAltitude = 15;
+        private const double DefaultLowerSunAltitude = -12;
         private const double DefaultCloudThresholdPercent = 15;
         private const int DefaultDitherInterval = 3;
         private const double DefaultDitherBelowSunAltitude = 3;
@@ -25,6 +28,8 @@ namespace NINA.Profile {
         [OnDeserializing]
         private void InitializeOptions(StreamingContext context) {
             UpperSunAltitude = DefaultUpperSunAltitude;
+            LowerSunAltitude = DefaultLowerSunAltitude;
+            AutomaticOrder = true;
             CloudThresholdPercent = DefaultCloudThresholdPercent;
             DitherInterval = DefaultDitherInterval;
             DitherBelowSunAltitude = DefaultDitherBelowSunAltitude;
@@ -47,8 +52,9 @@ namespace NINA.Profile {
         [DataMember, ObservableProperty]
         public partial bool ParkAfterSession { get; set; }
 
+        // Filter type hints only take effect with automatic ordering.
         [DataMember, ObservableProperty]
-        public partial bool AutomaticOrder { get; set; }
+        public partial bool AutomaticOrder { get; set; } = true;
 
         // Older profiles, sequences and plugins use the switch. Reading it after the
         // strategy during deserialization must preserve an already selected cadence.
@@ -78,7 +84,7 @@ namespace NINA.Profile {
         public partial double UpperSunAltitude { get; set; } = DefaultUpperSunAltitude;
 
         [DataMember, ObservableProperty]
-        public partial double LowerSunAltitude { get; set; }
+        public partial double LowerSunAltitude { get; set; } = DefaultLowerSunAltitude;
 
         [DataMember, ObservableProperty]
         public partial double PointingAltitude { get; set; } = 75;
