@@ -57,6 +57,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         private SkyFlatSessionController controller;
         private readonly List<CaptureSequence> captured = [];
         private Func<CaptureSequence, double> mean;
+        private double sunAmplitude = 30;
 
         private sealed class Clock : TimeProvider {
             public DateTime Utc = Anchor;
@@ -109,7 +110,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 telescope.Object, dome.Object, follower.Object, guider.Object, safety) {
                 ConfirmOpenShutter = confirmOpenShutter.Object,
                 Clock = clock,
-                Altitude = (time, _) => 5 + (options.Dawn ? 30 : -30) * Math.Sin((time - Anchor).TotalHours * Math.PI / 12)
+                Altitude = (time, _) => 5 + (options.Dawn ? sunAmplitude : -sunAmplitude) * Math.Sin((time - Anchor).TotalHours * Math.PI / 12)
             };
         }
 
@@ -393,6 +394,61 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             check.SuspectChangePercent(later, fit).Should().BeNull();
             var changedGain = later with { StartUtc = later.StartUtc.AddSeconds(1), Gain = 100, Mean = 32000 };
             check.SuspectChangePercent(changedGain, fit).Should().BeNull();
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task SteadyTwilightIsNeitherMistakenForCloudNorOutrunByMetering(bool dawn) {
+            // A first session with no history. Frames are far enough apart that the clear-sky change
+            // between them exceeds both the cloud threshold and the ADU tolerance, so the cloud check
+            // must confirm the trend and metering must carry corrections to the next shutter opening.
+            options.Dawn = dawn;
+            sunAmplitude = 60;
+            const double slope = -1.22421; // pyobs §3.3.2, clear filter, 1x1, log exposure per degree.
+            var site = SkyFlatSessionController.Site(profile);
+            var row = new SkyFlatFilter { Minimum = 0.1, Maximum = 120, Count = 2 };
+            mean = sequence => {
+                var start = clock.Utc.AddSeconds(-(sequence.ExposureTime + 1));
+                double required = 20 * Math.Exp(slope * (controller.Altitude(start, site) - 5));
+                return Math.Min(65535, 32768 * sequence.ExposureTime / required);
+            };
+
+            // Download, settling and dithering add time between frames.
+            Task Overhead(CancellationToken token) {
+                clock.Utc = clock.Utc.AddSeconds(20);
+                return Task.CompletedTask;
+            }
+
+            var display = new SkyFlatMonitor(clock, [row]);
+            await controller.Run(options, [row], new(), "test", null, null, null, CancellationToken.None, Overhead, monitor: display);
+
+            row.Saved.Should().Be(2);
+            var attempts = display.Selected.Attempts;
+            attempts.Count(x => x.CloudChange != null).Should().BeLessThanOrEqualTo(1);
+            attempts.SkipWhile(x => x.Sample.Outcome != SkyFlatOutcome.Accepted)
+                .Should().OnlyContain(x => x.Sample.Outcome == SkyFlatOutcome.Accepted);
+        }
+
+        [Test]
+        public async Task RejectedReadingCorrectionFollowsTheFittedTwilightSlope() {
+            const double slope = -1.22421;
+            var row = new SkyFlatFilter { Minimum = 1, Maximum = 100, Count = 1 };
+            await Run([row]);
+            var sample = History.Observations.Single() with { Outcome = SkyFlatOutcome.TooDim, Exposure = 10, Mean = 65535 / 4.0, BitDepth = 16 };
+            var camera = new CameraInfo { DeviceId = "camera", DefaultGain = -1, DefaultOffset = -1 };
+            var candidate = new SkyFlatCandidate(row, null, camera, null,
+                SkyFlatSessionController.Site(profile), options);
+
+            candidate.Measured(sample, Anchor);
+            candidate.Exposure(sample.SolarAltitude - 0.5).Should().BeApproximately(20, 1e-9);
+
+            candidate.UpdatePrediction([
+                sample with { SolarAltitude = sample.SolarAltitude + 1, Exposure = 10 * Math.Exp(slope), StartUtc = sample.StartUtc.AddMinutes(-4) },
+                sample with { SolarAltitude = sample.SolarAltitude + 0.5, Exposure = 10 * Math.Exp(slope / 2), StartUtc = sample.StartUtc.AddMinutes(-2) },
+                sample
+            ], sample.SessionId);
+            candidate.Prediction.Slope.Should().BeApproximately(slope, 1e-9);
+            candidate.Exposure(sample.SolarAltitude - 0.5).Should().BeApproximately(20 * Math.Exp(-0.5 * slope), 1e-9);
         }
 
         [Test]

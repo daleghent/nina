@@ -17,6 +17,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         private readonly bool automaticPointing;
         private readonly double pointingAltitude;
         private double? nextProbe;
+        private double nextProbeAltitude;
         private int adverseReadings;
 
         public SkyFlatCandidate(SkyFlatFilter row, FilterInfo filter, CameraInfo camera, string wheel, ObserverInfo site, SkyFlatSessionOptions options) {
@@ -76,13 +77,22 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         }
 
         public double Exposure(double altitude) {
-            double t = nextProbe ?? Prediction?.At(altitude) ?? (dawn ? Maximum : Minimum);
+            double t = nextProbe.HasValue
+                ? nextProbe.Value * ProbeTrend(altitude)
+                : Prediction?.At(altitude) ?? (dawn ? Maximum : Minimum);
             if (!double.IsFinite(t)) {
                 t = (Minimum + Maximum) / 2;
             }
 
             double bounded = Math.Clamp(t, Minimum, Maximum);
             return quantum > 0 ? Math.Clamp(Math.Round(bounded / quantum) * quantum, Minimum, Maximum) : bounded;
+        }
+
+        // A correction from a rejected reading applies to the sky at that reading. Carry it to the next
+        // shutter opening along the fitted twilight slope so metering does not lag a changing sky.
+        private double ProbeTrend(double altitude) {
+            var slope = Prediction?.Slope ?? 0;
+            return SkyFlatPrediction.IsPlausibleSlope(slope) ? Math.Exp(slope * (altitude - nextProbeAltitude)) : 1;
         }
 
         public bool InRange(double altitude) {
@@ -126,6 +136,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             }
 
             var target = Row.Target * (Math.Pow(2, sample.BitDepth) - 1);
+            nextProbeAltitude = sample.SolarAltitude;
             nextProbe = Math.Clamp(sample.Exposure * target / Math.Max(1, sample.Mean), Minimum, Maximum);
             if (quantum > 0 && Exposure(sample.SolarAltitude) == sample.Exposure && !atLimit) {
                 nextProbe = Math.Clamp(sample.Exposure + (bright ? -quantum : quantum), Minimum, Maximum);
