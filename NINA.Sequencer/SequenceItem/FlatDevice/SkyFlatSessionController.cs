@@ -387,7 +387,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     continue;
                 }
 
-                double exposure = selected.Exposure(Sun(start));
+                double exposure = selected.Exposure(start, Sun);
                 if (exposure > (window.EndUtc - start).TotalSeconds) {
                     selected.DeferUntil(window.EndUtc);
                     continue;
@@ -438,7 +438,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     site.Latitude, site.Longitude, site.Elevation, options.Dawn, info.Camera.Gain >= 0 ? info.Camera.Gain : selected.Gain,
                     info.Camera.Offset >= 0 ? info.Camera.Offset : selected.Offset,
                     actualCamera ? (short)info.Camera.BinX : selected.Row.BinX, actualCamera ? (short)info.Camera.BinY : selected.Row.BinY,
-                    string.IsNullOrEmpty(info.Camera.ReadoutModeName) ? selected.ReadoutMode : info.Camera.ReadoutModeIndex, shutter, Sun(shutter), mount.Altitude, mount.Azimuth,
+                    string.IsNullOrEmpty(info.Camera.ReadoutModeName) ? selected.ReadoutMode : info.Camera.ReadoutModeIndex, shutter,
+                    Sun(shutter.AddSeconds(actualExposure / 2)), mount.Altitude, mount.Azimuth,
                     actualExposure, selected.Minimum, selected.Maximum, selected.Row.Target, frame.Mean, bits, outcome, note,
                     selected.Wheel, options.AutomaticPointing, options.PointingAltitude, selected.Row.Tolerance);
 
@@ -599,7 +600,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             var closing = Edge(false);
             DateTime at = new[] { now, window?.StartUtc ?? now, opening.Utc ?? now }.Max();
             return new SkyFlatForecast(row.FilterId, FilterName(row), opening.Text, closing.Text,
-                model == null || window == null ? null : candidate.Exposure(sun(at)),
+                model == null || window == null ? null : candidate.Exposure(at, sun),
                 matches.Select(x => x.StartUtc.AddHours(candidate.Site.Longitude / 15 - 12).Date).Distinct().Count(),
                 matches.MaxBy(x => x.StartUtc)?.Note,
                 Loc.Instance[model != null ? "LblSkyFlatMeasured" : candidate.Filter?.FilterType != null ? "LblSkyFlatHistoryHint" : "LblFlatDeviceUnknown"],

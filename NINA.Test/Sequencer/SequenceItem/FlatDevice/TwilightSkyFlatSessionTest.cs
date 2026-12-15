@@ -451,6 +451,50 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             candidate.Exposure(sample.SolarAltitude - 0.5).Should().BeApproximately(20 * Math.Exp(-0.5 * slope), 1e-9);
         }
 
+        // Integrates the changing twilight while the shutter is open, as in Tyson & Gal (1993, AJ 105, 1206).
+        private double IntegratedMean(CaptureSequence sequence, Func<double, double> required) {
+            var site = SkyFlatSessionController.Site(profile);
+            var start = clock.Utc.AddSeconds(-(sequence.ExposureTime + 1));
+            const int steps = 400;
+            double step = sequence.ExposureTime / steps;
+            double signal = 0;
+            for (int i = 0; i < steps; i++) {
+                var time = start.AddSeconds((i + 0.5) * step);
+                signal += step / required(controller.Altitude(time, site));
+            }
+
+            return Math.Min(65535, 32767.5 * signal);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task MeteringCorrectionUsesTheSkyAveragedWhileTheShutterIsOpen(bool dawn) {
+            // The sky changes by about 8% during a 30 s exposure. A correction from one long reading
+            // to the next must compare the sky at the middle of each exposure, not at shutter opening.
+            options.Dawn = dawn;
+            options.CloudThresholdPercent = 0;
+            sunAmplitude = 60;
+            const double slope = -1.22421; // pyobs §3.3.2, clear filter, 1x1, log exposure per degree.
+            // Dawn starts at the maximum exposure, so keep it short enough to read without saturating.
+            double maximum = dawn ? 45 : 600;
+            double transparency = 1;
+            mean = sequence => IntegratedMean(sequence, altitude => 30 * Math.Exp(slope * (altitude - 5)) / transparency);
+            await Run([new SkyFlatFilter { Minimum = 0.1, Maximum = maximum, Count = 4, Tolerance = 0.04 }]);
+
+            // Haze on the next night halves the sky brightness, so the trained estimate needs one correction.
+            transparency = 0.5;
+            clock.Utc = Anchor.AddDays(1);
+            var row = new SkyFlatFilter { Minimum = 0.1, Maximum = maximum, Count = 2, Tolerance = 0.04 };
+            await Run([row]);
+
+            row.Saved.Should().Be(2);
+            var site = SkyFlatSessionController.Site(profile);
+            var tonight = History.Observations.Where(x => x.StartUtc >= Anchor.AddDays(1)).OrderBy(x => x.StartUtc).ToArray();
+            tonight.Select(x => x.Outcome).Should().Equal(SkyFlatOutcome.TooDim, SkyFlatOutcome.Accepted, SkyFlatOutcome.Accepted);
+            History.Observations.Should().OnlyContain(x =>
+                Math.Abs(x.SolarAltitude - controller.Altitude(x.StartUtc.AddSeconds(x.Exposure / 2), site)) < 1e-9);
+        }
+
         [Test]
         public async Task CorrectionBeyondTheExposureLimitIsClampedOnlyAfterFollowingTheTwilight() {
             // At dawn a reading too dim for the maximum can be in range by the next exposure.

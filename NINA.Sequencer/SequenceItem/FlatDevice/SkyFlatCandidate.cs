@@ -76,6 +76,20 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             Prediction = SkyFlatPrediction.Fit(Matches(observations), session);
         }
 
+        /// <summary>
+        /// Exposure for a shutter opening at <paramref name="start"/>. The twilight changes while the shutter
+        /// is open, so the measured mean follows the sky near mid-exposure (Tyson &amp; Gal 1993, AJ 105, 1206).
+        /// Evaluate the estimate there, which depends on the exposure itself.
+        /// </summary>
+        public double Exposure(DateTime start, Func<DateTime, double> sun) {
+            double exposure = Exposure(sun(start));
+            for (int i = 0; i < 4; i++) {
+                exposure = Exposure(sun(start.AddSeconds(exposure / 2)));
+            }
+
+            return exposure;
+        }
+
         public double Exposure(double altitude) {
             double t = nextProbe.HasValue
                 ? nextProbe.Value * ProbeTrend(altitude)
@@ -88,8 +102,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             return quantum > 0 ? Math.Clamp(Math.Round(bounded / quantum) * quantum, Minimum, Maximum) : bounded;
         }
 
-        // A correction from a rejected reading applies to the sky at that reading. Carry it to the next
-        // shutter opening along the fitted twilight slope so metering does not lag a changing sky.
+        // A correction from a rejected reading applies to the sky at the middle of that reading. Carry it to
+        // the middle of the next exposure along the fitted twilight slope so metering does not lag a changing sky.
         private double ProbeTrend(double altitude) {
             var slope = Prediction?.Slope ?? 0;
             return SkyFlatPrediction.IsPlausibleSlope(slope) ? Math.Exp(slope * (altitude - nextProbeAltitude)) : 1;
