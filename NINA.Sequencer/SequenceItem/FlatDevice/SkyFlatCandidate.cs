@@ -72,8 +72,20 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 && x.Latitude == Site.Latitude && x.Longitude == Site.Longitude && x.Elevation == Site.Elevation);
         }
 
+        // The pedestal belongs to the camera settings, so readings through every filter can measure it.
+        private IEnumerable<SkyFlatObservation> SameCamera(IEnumerable<SkyFlatObservation> observations) {
+            return observations.Where(x => x.Camera == Camera && x.Gain == Gain && x.Offset == Offset
+                && x.ReadoutMode == ReadoutMode && x.BinX == Row.BinX && x.BinY == Row.BinY);
+        }
+
+        /// <summary>Estimated bias pedestal as a fraction of full scale. Only the signal above it scales with exposure.</summary>
+        public double Pedestal { get; private set; }
+
         public void UpdatePrediction(SkyFlatObservation[] observations, Guid session) {
-            Prediction = SkyFlatPrediction.Fit(Matches(observations), session);
+            var matches = Matches(observations).ToArray();
+            var slope = SkyFlatPrediction.Fit(matches, session)?.Slope ?? 0;
+            Pedestal = Math.Min(SkyFlatPrediction.EstimatePedestal(SameCamera(observations), slope), Row.Target / 2);
+            Prediction = SkyFlatPrediction.Fit(matches, session, Pedestal);
         }
 
         /// <summary>
@@ -193,11 +205,13 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 return;
             }
 
-            var target = Row.Target * (Math.Pow(2, sample.BitDepth) - 1);
+            var fullScale = Math.Pow(2, sample.BitDepth) - 1;
+            var pedestal = Pedestal * fullScale;
+            var target = Row.Target * fullScale;
             nextProbeAltitude = sample.SolarAltitude;
             // Exposure clamps only after carrying the correction to the next exposure. A dawn reading that needs
             // more than the maximum, or a dusk reading that needs less than the minimum, can be in range by then.
-            nextProbe = sample.Exposure * target / Math.Max(1, sample.Mean);
+            nextProbe = sample.Exposure * (target - pedestal) / Math.Max(1, sample.Mean - pedestal);
             if (quantum > 0 && Exposure(sample.SolarAltitude) == sample.Exposure && !atLimit) {
                 nextProbe = Math.Clamp(sample.Exposure + (bright ? -quantum : quantum), Minimum, Maximum);
             }

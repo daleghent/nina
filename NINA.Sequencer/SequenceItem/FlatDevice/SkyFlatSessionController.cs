@@ -443,7 +443,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     actualExposure, selected.Minimum, selected.Maximum, selected.Row.Target, frame.Mean, bits, outcome, note,
                     selected.Wheel, options.AutomaticPointing, options.PointingAltitude, selected.Row.Tolerance);
 
-                var cloudChange = selected.CloudCheck.SuspectChangePercent(sample, selected.Prediction);
+                var cloudChange = selected.CloudCheck.SuspectChangePercent(sample, selected.Prediction, selected.Pedestal);
                 LogMeasurement(sample, selected.Row, cloudChange);
 
                 if (cloudChange.HasValue) {
@@ -467,6 +467,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 }
 
                 training.Record(sample);
+                // Refresh the fit and pedestal first so the metering correction uses this reading.
+                selected.UpdatePrediction(training.Observations, run.Id);
                 selected.Measured(sample, Now);
                 foreach (var other in candidates.Where(c => c.IsInfeasibleAfter(selected, sample))) {
                     other.DeferWith(selected);
@@ -475,7 +477,6 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                         $"and was {sample.Outcome} at its exposure limit");
                 }
 
-                selected.UpdatePrediction(training.Observations, run.Id);
                 monitor?.Record(sample, null, Estimate(selected));
                 overhead = Math.Max(0, (Now - now).TotalSeconds - exposure);
             }

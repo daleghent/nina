@@ -7,12 +7,15 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         private SkyFlatObservation reference;
         private SkyFlatObservation pending;
         private double? confirmedSlope;
+        private double pedestal;
 
-        public double? SuspectChangePercent(SkyFlatObservation sample, SkyFlatPrediction prediction) {
+        /// <param name="pedestal">Bias pedestal as a fraction of full scale. Only the signal above it follows the sky.</param>
+        public double? SuspectChangePercent(SkyFlatObservation sample, SkyFlatPrediction prediction, double pedestal = 0) {
             if (thresholdPercent == 0) {
                 return null;
             }
 
+            this.pedestal = pedestal;
             double slope = TrendSlope(prediction);
 
             // A return to the old rate or a second consistent reading at the new rate
@@ -63,28 +66,32 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 && sample.BinX == previous.BinX && sample.BinY == previous.BinY && sample.ReadoutMode == previous.ReadoutMode;
         }
 
-        private static double? ImpliedSlope(SkyFlatObservation previous, SkyFlatObservation sample) {
-            if (!Comparable(previous, sample) || previous.Mean <= 0 || sample.Mean <= 0
+        private double Bias(SkyFlatObservation sample) => pedestal * (Math.Pow(2, sample.BitDepth) - 1);
+
+        private double? ImpliedSlope(SkyFlatObservation previous, SkyFlatObservation sample) {
+            if (!Comparable(previous, sample) || previous.Mean <= Bias(previous) || sample.Mean <= Bias(sample)
                 || sample.SolarAltitude == previous.SolarAltitude) {
                 return null;
             }
 
             // Log exposure for a fixed signal changes inversely with the measured rate.
-            double slope = (Math.Log(sample.Exposure / sample.Mean) - Math.Log(previous.Exposure / previous.Mean))
+            double slope = (Math.Log(sample.Exposure / (sample.Mean - Bias(sample)))
+                - Math.Log(previous.Exposure / (previous.Mean - Bias(previous))))
                 / (sample.SolarAltitude - previous.SolarAltitude);
             return SkyFlatPrediction.IsPlausibleSlope(slope) ? slope : null;
         }
 
-        private static double? ChangeFrom(SkyFlatObservation previous, SkyFlatObservation sample, double slope) {
+        private double? ChangeFrom(SkyFlatObservation previous, SkyFlatObservation sample, double slope) {
             if (!Comparable(previous, sample)) {
                 return null;
             }
 
             // The fitted exposure for a fixed target varies inversely with sky brightness.
-            // Compare ADU per second at the same Sun altitude, using the fit before this frame.
+            // Compare sky signal per second at the same Sun altitude, using the fit before this frame.
+            double bias = Bias(sample);
             double trend = Math.Exp(-slope * (sample.SolarAltitude - previous.SolarAltitude));
-            double expected = previous.Mean * (sample.Exposure / previous.Exposure) * trend;
-            return 100 * (sample.Mean - expected) / Math.Max(1, expected);
+            double expected = (previous.Mean - bias) * (sample.Exposure / previous.Exposure) * trend;
+            return 100 * (sample.Mean - bias - expected) / Math.Max(1, expected);
         }
     }
 }

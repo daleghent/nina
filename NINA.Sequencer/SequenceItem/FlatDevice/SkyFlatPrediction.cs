@@ -16,12 +16,13 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             ? SolarAltitude + Math.Log(exposure / Exposure) / Slope
             : double.NaN;
 
-        public static SkyFlatPrediction Fit(IEnumerable<SkyFlatObservation> history, Guid sessionId) {
+        /// <param name="pedestal">Bias pedestal as a fraction of full scale. Only the signal above it scales with exposure.</param>
+        public static SkyFlatPrediction Fit(IEnumerable<SkyFlatObservation> history, Guid sessionId, double pedestal = 0) {
             var points = history.Where(x => x.Mean > 0 && x.BitDepth is > 0 and <= 32 && x.Exposure > 0)
                 .Select(x => (Sample: x, Fraction: x.Mean / (Math.Pow(2, x.BitDepth) - 1)))
-                .Where(x => x.Fraction is >= 0.05 and <= 0.95)
+                .Where(x => x.Fraction is >= 0.05 and <= 0.95 && x.Fraction - pedestal >= 0.02 && x.Sample.Target > pedestal)
                 .Select(x => (x.Sample.SessionId, x.Sample.SolarAltitude, x.Sample.StartUtc,
-                    LogTime: Math.Log(x.Sample.Exposure * x.Sample.Target / x.Fraction)))
+                    LogTime: Math.Log(x.Sample.Exposure * (x.Sample.Target - pedestal) / (x.Fraction - pedestal))))
                 .Where(x => double.IsFinite(x.LogTime) && double.IsFinite(x.SolarAltitude))
                 .OrderBy(x => x.StartUtc).TakeLast(96).ToList();
 
@@ -55,6 +56,51 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             var anchors = recent.Length > 0 ? recent : points.ToArray();
             var estimates = anchors.Select(x => x.LogTime + slope * (last.SolarAltitude - x.SolarAltitude)).Order().ToArray();
             return new SkyFlatPrediction(last.SolarAltitude, Math.Exp(estimates[estimates.Length / 2]), slope);
+        }
+
+        /// <summary>
+        /// Estimates the bias pedestal as a fraction of full scale. A raw mean is the pedestal plus a sky rate
+        /// times the exposure, so consecutive readings of one filter with very different exposures separate
+        /// the two terms. Readings at most a minute apart keep the twilight correction between them small.
+        /// Returns 0 until such a pair exists.
+        /// </summary>
+        public static double EstimatePedestal(IEnumerable<SkyFlatObservation> observations, double slope) {
+            if (!IsPlausibleSlope(slope)) {
+                slope = 0;
+            }
+
+            var estimates = new List<double>();
+            var usable = observations.Where(x => x.Mean > 0 && x.Exposure > 0 && x.BitDepth is > 0 and <= 32
+                && double.IsFinite(x.SolarAltitude));
+            foreach (var run in usable.GroupBy(x => (x.SessionId, x.FilterId))) {
+                var sorted = run.OrderBy(x => x.StartUtc).ToArray();
+                for (int i = 1; i < sorted.Length; i++) {
+                    var (first, second) = (sorted[i - 1], sorted[i]);
+                    double fullScale = Math.Pow(2, first.BitDepth) - 1;
+                    if (second.BitDepth != first.BitDepth || second.StartUtc - first.StartUtc > TimeSpan.FromMinutes(1)
+                        || first.Mean > 0.95 * fullScale || second.Mean > 0.95 * fullScale) {
+                        continue;
+                    }
+
+                    // Expected signal ratio from the exposures and the twilight trend between the readings.
+                    double ratio = second.Exposure / first.Exposure * Math.Exp(-slope * (second.SolarAltitude - first.SolarAltitude));
+                    if (Math.Abs(Math.Log(ratio)) < Math.Log(4)) {
+                        continue;
+                    }
+
+                    double pedestal = (ratio * first.Mean - second.Mean) / (ratio - 1) / fullScale;
+                    if (double.IsFinite(pedestal)) {
+                        estimates.Add(pedestal);
+                    }
+                }
+            }
+
+            if (estimates.Count == 0) {
+                return 0;
+            }
+
+            estimates.Sort();
+            return Math.Clamp(estimates[estimates.Count / 2], 0, 0.25);
         }
 
         public static (double Low, double High)? ObservedEdge(IEnumerable<SkyFlatObservation> observations, bool opening) {

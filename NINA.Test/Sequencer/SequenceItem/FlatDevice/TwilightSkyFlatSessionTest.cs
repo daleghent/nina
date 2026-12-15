@@ -452,7 +452,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         }
 
         // Integrates the changing twilight while the shutter is open, as in Tyson & Gal (1993, AJ 105, 1206).
-        private double IntegratedMean(CaptureSequence sequence, Func<double, double> required) {
+        private double IntegratedMean(CaptureSequence sequence, Func<double, double> required, double pedestal = 0) {
             var site = SkyFlatSessionController.Site(profile);
             var start = clock.Utc.AddSeconds(-(sequence.ExposureTime + 1));
             const int steps = 400;
@@ -463,7 +463,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 signal += step / required(controller.Altitude(time, site));
             }
 
-            return Math.Min(65535, 32767.5 * signal);
+            return Math.Min(65535, pedestal + 32767.5 * signal);
         }
 
         [TestCase(false)]
@@ -493,6 +493,43 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             tonight.Select(x => x.Outcome).Should().Equal(SkyFlatOutcome.TooDim, SkyFlatOutcome.Accepted, SkyFlatOutcome.Accepted);
             History.Observations.Should().OnlyContain(x =>
                 Math.Abs(x.SolarAltitude - controller.Altitude(x.StartUtc.AddSeconds(x.Exposure / 2), site)) < 1e-9);
+        }
+
+        [Test]
+        public async Task MeteringScalesOnlyTheSkySignalAboveTheBiasPedestal() {
+            // A 3000 ADU pedestal is 9% of the target. Scaling the raw mean of a short probe
+            // as if it were all sky signal takes several extra probes to reach the target.
+            options.CloudThresholdPercent = 0;
+            const double slope = -1.22421;
+            mean = sequence => IntegratedMean(sequence, altitude => 20 * Math.Exp(slope * (altitude - 5)), 3000);
+            var row = new SkyFlatFilter { Minimum = 0.1, Maximum = 120, Count = 3 };
+
+            await Run([row]);
+
+            // The probe and the first correction differ tenfold in exposure, which measures the pedestal.
+            row.Saved.Should().Be(3);
+            var samples = History.Observations.OrderBy(x => x.StartUtc).ToArray();
+            samples.Select(x => x.Outcome).Take(3).Should().Equal(SkyFlatOutcome.TooDim, SkyFlatOutcome.TooDim, SkyFlatOutcome.Accepted);
+        }
+
+        [Test]
+        public void PedestalComesFromConsecutiveReadingsWithVeryDifferentExposures() {
+            const double slope = -1.22421;
+            var probe = new SkyFlatObservation(Guid.NewGuid(), Guid.Empty, "L", "camera", 35, -105, 0, false, 0, 0, 1, 1, 0,
+                Anchor, 3, 75, 90, 0.5, 0.1, 120, 0.5, 2000 + 1000, 16, SkyFlatOutcome.TooDim, null);
+
+            // Ten times the exposure 20 s later at dusk, after the sky has dimmed along the fitted slope.
+            double signal = 1000 * 10 * Math.Exp(slope * 0.05);
+            var next = probe with { StartUtc = Anchor.AddSeconds(20), SolarAltitude = 2.95, Exposure = 5, Mean = 2000 + signal };
+
+            (SkyFlatPrediction.EstimatePedestal([probe, next], slope) * 65535).Should().BeApproximately(2000, 1e-6);
+            var fit = SkyFlatPrediction.Fit([probe, next], probe.SessionId, 2000 / 65535.0);
+            fit.At(2.95).Should().BeApproximately(5 * (32767.5 - 2000) / signal, 1e-9);
+
+            SkyFlatPrediction.EstimatePedestal([probe, next with { Exposure = 1.5, Mean = 2000 + 3000 }], slope).Should().Be(0);
+            SkyFlatPrediction.EstimatePedestal([probe, next with { StartUtc = Anchor.AddSeconds(61) }], slope).Should().Be(0);
+            SkyFlatPrediction.EstimatePedestal([probe, next with { FilterId = Guid.NewGuid() }], slope).Should().Be(0);
+            SkyFlatPrediction.EstimatePedestal([probe, next with { Mean = 65000 }], slope).Should().Be(0);
         }
 
         [Test]
