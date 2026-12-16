@@ -157,6 +157,12 @@ namespace NINA.Profile {
                 Observations = Observations.Where(x => x.FilterId != filterId).ToArray();
             }
         }
+
+        public void ForgetAll() {
+            lock (historyLock) {
+                Observations = [];
+            }
+        }
     }
 
     [DataContract]

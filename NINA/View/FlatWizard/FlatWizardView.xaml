@@ -243,11 +243,16 @@
                                         <DataGridTextColumn Header="{ns:Loc LblSkyFlatClosing}" Binding="{Binding Closing}" />
                                         <DataGridTextColumn Header="{ns:Loc LblExposureTime}" Binding="{Binding Exposure, StringFormat=F2}" />
                                         <DataGridTextColumn Header="{ns:Loc LblSkyFlatNights}" Binding="{Binding Nights}" />
+                                        <DataGridTextColumn Header="{ns:Loc LblSkyFlatFrames}" Binding="{Binding Frames}" />
+                                        <DataGridTextColumn Header="{ns:Loc LblSkyFlatLastObserved}" Binding="{Binding LastObserved, StringFormat=g}" />
                                         <DataGridTextColumn Header="{ns:Loc LblSkyFlatBasis}" Binding="{Binding Basis}" />
                                         <DataGridTextColumn Header="{ns:Loc LblSkyFlatNote}" Binding="{Binding Note}" />
                                     </DataGrid.Columns>
                                 </DataGrid>
-                                <Button Command="{Binding Sky.ForgetTrainingCommand}" ToolTip="{ns:Loc LblSkyFlatClearTip}" Content="{ns:Loc LblSkyFlatClear}" />
+                                <UniformGrid Columns="2">
+                                    <Button Command="{Binding Sky.ForgetTrainingCommand}" ToolTip="{ns:Loc LblSkyFlatClearTip}" Content="{ns:Loc LblSkyFlatClear}" />
+                                    <Button Margin="5,0,0,0" Command="{Binding Sky.ForgetAllTrainingCommand}" ToolTip="{ns:Loc LblSkyFlatClearAllTip}" Content="{ns:Loc LblSkyFlatClearAll}" />
+                                </UniformGrid>
                             </StackPanel>
                         </Expander>
                     </StackPanel>

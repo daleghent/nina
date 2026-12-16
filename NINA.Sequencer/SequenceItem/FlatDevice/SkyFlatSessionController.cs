@@ -33,6 +33,10 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         // The margin covers a twilight brighter or dimmer than the training predicts.
         private const double ProbeLead = 2;
 
+        // A filter whose estimate stays beyond the probe lead for the whole window is read again this often,
+        // so that a forecast that is wrong tonight can still correct itself.
+        private static readonly TimeSpan ReprobeInterval = TimeSpan.FromMinutes(5);
+
         // Frames of the filter in place that another filter's urgency must exceed before switching.
         private const int SwitchHysteresisFrames = 3;
 
@@ -287,7 +291,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
             // Use the armed occurrence and site even when the wizard starts partway through twilight.
             SkyFlatForecast Estimate(SkyFlatCandidate candidate) =>
-                ForecastFor(candidate, candidate.Matches(training.Observations).ToArray(), window, Sun, Now, options.Dawn);
+                ForecastFor(candidate, candidate.History(training.Observations, run.Id), window, Sun, Now, options.Dawn);
 
             monitor?.Start(window, Sun, candidates.Select(Estimate).ToArray());
 
@@ -318,7 +322,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 }
 
                 var earliest = first ? window.StartUtc.AddSeconds(-preparationSeconds) : window.StartUtc;
-                var next = new[] { earliest, probeStart, pending.Min(c => c.ProbeAfter) }.Max();
+                var gates = pending.ToDictionary(c => c, c => ProbeGate(c, now, window, Sun, options.Dawn));
+                var next = new[] { earliest, probeStart, gates.Values.Min() }.Max();
                 if (next > now) {
                     monitor?.Select(null);
                     progress?.Report(new ApplicationStatus { Source = source, Status = Label("LblSkyFlatWaiting", next.ToLocalTime()) });
@@ -329,7 +334,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     continue;
                 }
 
-                var ready = pending.Where(c => c.ProbeAfter <= now);
+                var ready = pending.Where(c => gates[c] <= now);
                 var altitude = Sun(now);
                 var rate = (Sun(now.AddSeconds(30)) - altitude) / 30;
                 var current = wheel.GetInfo().SelectedFilter?.Position;
@@ -502,6 +507,36 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
             return Summary(reason, candidates.Select(x => x.Row));
         }
 
+        /// <summary>
+        /// The earliest time to read a filter. A filter with an estimate is read only once the estimate comes within the
+        /// probe lead of its limit, as the session start does (Husser et al. 2022, section 3.3.2). Probing it sooner spends
+        /// long exposures at the limit while filters that can succeed wait, which is how 30 s narrowband probes filled
+        /// the gaps between luminance probes on the Krypton dawn of 2026-12-16.
+        /// </summary>
+        internal static DateTime ProbeGate(SkyFlatCandidate candidate, DateTime now, TwilightFlatWindow window,
+            Func<DateTime, double> sun, bool dawn) {
+            var after = candidate.ProbeAfter;
+            var prediction = candidate.Prediction;
+            if (prediction == null) {
+                return after;
+            }
+
+            double lead = dawn ? candidate.Maximum * ProbeLead : candidate.Minimum / ProbeLead;
+            double needed = prediction.At(sun(now));
+            bool waiting = dawn ? needed > lead : needed < lead;
+            if (!double.IsFinite(needed) || !waiting) {
+                return after;
+            }
+
+            var crossing = window.Crossing(prediction.AltitudeAt(lead), sun);
+            if (crossing.HasValue) {
+                return new[] { after, crossing.Value }.Max();
+            }
+
+            // The estimate does not reach the lead within the window.
+            return candidate.LastMeasuredUtc is DateTime last ? new[] { after, last + ReprobeInterval }.Max() : after;
+        }
+
         private sealed record Rank(SkyFlatCandidate Candidate, int Index, bool Here, bool Probe, bool InRange, double Opening,
             double Slack, bool Capped);
 
@@ -625,8 +660,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
             foreach (var row in rows.Where(x => x.IsValid && !IsOpaque(x))) {
                 var candidate = MakeCandidate(row, device, site, options);
-                var matches = candidate.Matches(history).ToArray();
-                candidate.UpdatePrediction(matches, Guid.Empty);
+                var matches = candidate.History(history, Guid.Empty);
+                candidate.UpdatePrediction([.. history], Guid.Empty);
                 yield return ForecastFor(candidate, matches, window, Sun, now, options.Dawn);
             }
         }
@@ -660,7 +695,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 Loc.Instance[model != null ? "LblSkyFlatMeasured" : candidate.Filter?.FilterType != null ? "LblSkyFlatHistoryHint" : "LblFlatDeviceUnknown"],
                 window, opening.Utc, closing.Utc) {
                 OpeningAltitude = opening.Altitude,
-                ClosingAltitude = closing.Altitude
+                ClosingAltitude = closing.Altitude,
+                Frames = matches.Length,
+                LastObserved = matches.Length == 0 ? null : matches.Max(x => x.StartUtc).ToLocalTime()
             };
         }
     }
@@ -668,6 +705,12 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
     public sealed record SkyFlatForecast(Guid FilterId, string Filter, string Opening, string Closing, double? Exposure, int Nights, string Note, string Basis,
         TwilightFlatWindow Window, DateTime? OpeningUtc, DateTime? ClosingUtc) {
         internal double? OpeningAltitude { get; init; }
+
+        /// <summary>Readings used for this filter, from the current twilight and the most recent earlier ones.</summary>
+        public int Frames { get; init; }
+
+        /// <summary>Local time of the latest reading used, or null without any.</summary>
+        public DateTime? LastObserved { get; init; }
 
         internal double? ClosingAltitude { get; init; }
     }

@@ -11,6 +11,10 @@ using System.Linq;
 
 namespace NINA.Sequencer.SequenceItem.FlatDevice {
     internal sealed class SkyFlatCandidate {
+        // Earlier twilights used besides the current one. The sky, the optics and the setup drift over weeks,
+        // and the current twilight takes over as soon as it has readings.
+        public const int RecentTwilights = 5;
+
         private readonly double quantum;
         private readonly bool dawn;
         private readonly SkyFlatFilter progressRow;
@@ -64,12 +68,28 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         public bool Exhausted => adverseReadings >= 2;
         public bool HasMetered { get; private set; }
 
+        /// <summary>When this session last read the filter, or null before its first reading.</summary>
+        public DateTime? LastMeasuredUtc { get; private set; }
+
         public IEnumerable<SkyFlatObservation> Matches(IEnumerable<SkyFlatObservation> observations) {
             return observations.Where(x => x.FilterId == Row.FilterId && x.Camera == Camera && x.Dawn == dawn
                 && x.Wheel == Wheel && x.AutomaticPointing == automaticPointing && (!automaticPointing || x.NominalAltitude == pointingAltitude)
                 && x.Gain == Gain && x.Offset == Offset && x.ReadoutMode == ReadoutMode
                 && x.BinX == Row.BinX && x.BinY == Row.BinY && x.Target == Row.Target
                 && x.Latitude == Site.Latitude && x.Longitude == Site.Longitude && x.Elevation == Site.Elevation);
+        }
+
+        /// <summary>Matching readings from the current session and the most recent earlier twilights.</summary>
+        public SkyFlatObservation[] History(IEnumerable<SkyFlatObservation> observations, Guid session) {
+            return Recent(Matches(observations), session);
+        }
+
+        private static SkyFlatObservation[] Recent(IEnumerable<SkyFlatObservation> observations, Guid session) {
+            var all = observations.ToArray();
+            var kept = all.Where(x => x.SessionId != session).GroupBy(x => x.SessionId)
+                .OrderByDescending(x => x.Max(y => y.StartUtc)).Take(RecentTwilights).Select(x => x.Key)
+                .Append(session).ToHashSet();
+            return all.Where(x => kept.Contains(x.SessionId)).ToArray();
         }
 
         // The pedestal belongs to the camera settings, so readings through every filter can measure it.
@@ -90,8 +110,8 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         public double Pedestal { get; private set; }
 
         public void UpdatePrediction(SkyFlatObservation[] observations, Guid session) {
-            var matches = Matches(observations).ToArray();
-            var twilight = Twilight(observations).ToArray();
+            var matches = History(observations, session);
+            var twilight = Recent(Twilight(observations), session);
             var slope = SkyFlatPrediction.Fit(matches, session, 0, twilight)?.Slope ?? SkyFlatPrediction.PublishedSlope;
             Pedestal = Math.Min(SkyFlatPrediction.EstimatePedestal(SameCamera(observations), slope), Row.Target / 2);
             Prediction = SkyFlatPrediction.Fit(matches, session, Pedestal, twilight);
@@ -229,6 +249,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
 
         public void Measured(SkyFlatObservation sample, DateTime now) {
             HasMetered = true;
+            LastMeasuredUtc = now;
             bool bright = sample.Outcome == SkyFlatOutcome.TooBright;
             bool atLimit = bright ? sample.Exposure <= Minimum : sample.Exposure >= Maximum;
             if (sample.Outcome == SkyFlatOutcome.Accepted) {

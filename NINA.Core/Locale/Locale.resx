@@ -8784,6 +8784,24 @@ This is useful when a built-in trigger has the timing you need, but you want cus
   <data name="LblSkyFlatNights" xml:space="preserve">
     <value>Observed nights</value>
   </data>
+  <data name="LblSkyFlatFrames" xml:space="preserve">
+    <value>Frames</value>
+  </data>
+  <data name="LblSkyFlatLastObserved" xml:space="preserve">
+    <value>Last observed</value>
+  </data>
+  <data name="LblSkyFlatClearAll" xml:space="preserve">
+    <value>Forget all sky flat history</value>
+  </data>
+  <data name="LblSkyFlatClearAllTip" xml:space="preserve">
+    <value>Remove the sky flat observations of every filter from this profile. Sessions then start without training.</value>
+  </data>
+  <data name="LblSkyFlatForgetConfirm" xml:space="preserve">
+    <value>Remove all sky flat observations for {0} from this profile? This cannot be undone.</value>
+  </data>
+  <data name="LblSkyFlatForgetAllConfirm" xml:space="preserve">
+    <value>Remove all {0} sky flat observations for every filter from this profile? This cannot be undone.</value>
+  </data>
   <data name="LblSkyFlatNote" xml:space="preserve">
     <value>Session note</value>
   </data>

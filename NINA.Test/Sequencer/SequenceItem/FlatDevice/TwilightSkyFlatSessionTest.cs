@@ -1798,6 +1798,90 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         }
 
         [Test]
+        public void FilterFarBeyondItsLimitWaitsUntilItsEstimateComesWithinTheProbeLead() {
+            // On the Krypton dawn of 2026-12-16 OIII and Ha were probed at 30 s while about three times too dim,
+            // filling the 15 s gaps between luminance probes.
+            var set = OrderingCandidates(true, ("Ha", FilterType.Narrowband, 30, 90), ("L", FilterType.Luminance, 1, 1.5),
+                ("OIII", FilterType.Narrowband, 30, 1e12));
+            var site = SkyFlatSessionController.Site(profile);
+            double Sun(DateTime utc) => controller.Altitude(utc, site);
+            var window = TwilightFlatWindow.Find(Anchor.AddHours(-2), true, options.LowerSunAltitude, options.UpperSunAltitude, Sun);
+            var now = window.Crossing(0, Sun).Value;
+            var ha = set.Single(x => x.Filter.Name == "Ha").Candidate;
+            var luminance = set.Single(x => x.Filter.Name == "L").Candidate;
+            var oxygen = set.Single(x => x.Filter.Name == "OIII").Candidate;
+
+            var gate = SkyFlatSessionController.ProbeGate(ha, now, window, Sun, true);
+            gate.Should().BeAfter(now);
+            Sun(gate).Should().BeApproximately(ha.Prediction.AltitudeAt(60), 0.01);
+            SkyFlatSessionController.ProbeGate(luminance, now, window, Sun, true).Should().BeOnOrBefore(now);
+
+            // An estimate that never reaches the lead within the window is still read every five minutes.
+            SkyFlatSessionController.ProbeGate(oxygen, now, window, Sun, true).Should().BeOnOrBefore(now);
+            var limit = new SkyFlatObservation(Guid.NewGuid(), oxygen.Row.FilterId, "OIII", "camera", site.Latitude, site.Longitude,
+                site.Elevation, true, oxygen.Gain, oxygen.Offset, 1, 1, oxygen.ReadoutMode, now, 0, 75, 90, 30, 0.01, 30, 0.5, 100, 16,
+                SkyFlatOutcome.TooDim, null, "wheel");
+            oxygen.Measured(limit, now);
+            SkyFlatSessionController.ProbeGate(oxygen, now, window, Sun, true).Should().Be(now.AddMinutes(5));
+        }
+
+        [Test]
+        public async Task OnlyTheMostRecentTwilightsInformTheFit() {
+            var row = new SkyFlatFilter { Count = 1 };
+            await Run([row]);
+            var seed = History.Observations.Single();
+            var current = Guid.NewGuid();
+            var sessions = Enumerable.Range(0, 8).Select(_ => Guid.NewGuid()).ToArray();
+            var observations = sessions.Select((session, night) => seed with { SessionId = session, StartUtc = Anchor.AddDays(night) })
+                .Append(seed with { SessionId = current, StartUtc = Anchor.AddDays(-30) }).ToArray();
+            var candidate = Candidate(row, null, SkyFlatSessionController.Site(profile), options);
+
+            candidate.History(observations, current).Select(x => x.SessionId).Should()
+                .BeEquivalentTo(sessions.Skip(8 - SkyFlatCandidate.RecentTwilights).Append(current));
+        }
+
+        [Test]
+        public async Task ForgettingTrainingAsksFirstAndCanClearEveryFilter() {
+            var clear = AddFilter("L", FilterType.Luminance);
+            var narrow = AddFilter("Ha", FilterType.Narrowband);
+            await Run([clear, narrow]);
+            // The Flat Wizard always runs and forecasts sky flats with automatic pointing.
+            var recorded = History.Observations;
+            History.ForgetAll();
+            foreach (var observation in recorded) {
+                History.Record(observation with { AutomaticPointing = true, NominalAltitude = History.PointingAltitude });
+            }
+
+            History.Observations.Should().HaveCount(2);
+            var answer = false;
+            var questions = new List<string>();
+            var workflow = new SkyFlatWorkflow(controller, imaging.Object, () => [clear, narrow], () => { }) {
+                Confirm = question => {
+                    questions.Add(question);
+                    return answer;
+                }
+            };
+            workflow.SetProfile(profile.FlatWizardSettings);
+            History.Dawn = options.Dawn;
+            History.LowerSunAltitude = options.LowerSunAltitude;
+            History.UpperSunAltitude = options.UpperSunAltitude;
+            workflow.RefreshForecastCommand.Execute(null);
+            workflow.Forecast.Select(x => (x.Frames, x.LastObserved.HasValue)).Should().Equal((1, true), (1, true));
+
+            workflow.ForgetTrainingCommand.CanExecute(null).Should().BeFalse();
+            workflow.SelectedForecast = workflow.Forecast.Single(x => x.FilterId == clear.FilterId);
+            workflow.ForgetTrainingCommand.Execute(null);
+            History.Observations.Should().HaveCount(2);
+            answer = true;
+            workflow.ForgetTrainingCommand.Execute(null);
+            History.Observations.Should().ContainSingle().Which.FilterId.Should().Be(narrow.FilterId);
+
+            workflow.ForgetAllTrainingCommand.Execute(null);
+            History.Observations.Should().BeEmpty();
+            questions.Should().HaveCount(3);
+        }
+
+        [Test]
         public async Task WindowEdgeRequiresTwoLimitReadingsAndAnAcceptedFlat() {
             var row = new SkyFlatFilter { Count = 1 };
             await Run([row]);

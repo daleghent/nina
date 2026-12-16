@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using NINA.Core.Locale;
 using NINA.Core.Model;
 using NINA.Core.Model.Equipment;
+using NINA.Core.MyMessageBox;
 using NINA.Core.Utility;
 using NINA.Core.Utility.Notification;
 using NINA.Equipment.Equipment.MyTelescope;
@@ -16,6 +17,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 
 namespace NINA.ViewModel.FlatWizard {
     internal sealed partial class SkyFlatWorkflow(
@@ -41,7 +43,12 @@ namespace NINA.ViewModel.FlatWizard {
         public partial IList<SkyFlatForecast> Forecast { get; private set; } = [];
 
         [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(ForgetTrainingCommand))]
         public partial SkyFlatForecast SelectedForecast { get; set; }
+
+        /// <summary>Asks before training is deleted. Deleting cannot be undone.</summary>
+        internal Func<string, bool> Confirm { get; init; } = question =>
+            MyMessageBox.Show(question, Loc.Instance["LblSkyFlatTraining"], MessageBoxButton.YesNo, MessageBoxResult.No) == MessageBoxResult.Yes;
 
         public string WindowEstimate {
             get {
@@ -180,12 +187,27 @@ namespace NINA.ViewModel.FlatWizard {
             }
         }
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanForgetTraining))]
         private void ForgetTraining() {
-            if (SelectedForecast != null) {
-                Settings.Forget(SelectedForecast.FilterId);
-                RefreshForecast();
+            if (SelectedForecast == null || Settings == null
+                || !Confirm(SkyFlatSessionController.Label("LblSkyFlatForgetConfirm", SelectedForecast.Filter))) {
+                return;
             }
+
+            Settings.Forget(SelectedForecast.FilterId);
+            RefreshForecast();
+        }
+
+        private bool CanForgetTraining() => SelectedForecast != null;
+
+        [RelayCommand]
+        private void ForgetAllTraining() {
+            if (Settings == null || !Confirm(SkyFlatSessionController.Label("LblSkyFlatForgetAllConfirm", Settings.Observations.Length))) {
+                return;
+            }
+
+            Settings.ForgetAll();
+            RefreshForecast();
         }
     }
 }
