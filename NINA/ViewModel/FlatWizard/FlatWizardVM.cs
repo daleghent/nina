@@ -328,7 +328,7 @@ namespace NINA.ViewModel.FlatWizard {
         [ObservableProperty]
         public partial bool IsPaused { get; set; }
 
-        private partial void OnIsPausedChanged(bool value) {
+        partial void OnIsPausedChanged(bool value) {
             pauseTokenSource.IsPaused = value;
             Sky.Monitor?.ResetCadence();
         }
@@ -461,7 +461,7 @@ namespace NINA.ViewModel.FlatWizard {
         [ObservableProperty]
         public partial ISequenceItem ActiveFlatInstruction { get; set; }
 
-        private partial void OnActiveFlatInstructionChanged(ISequenceItem oldValue, ISequenceItem newValue) {
+        partial void OnActiveFlatInstructionChanged(ISequenceItem oldValue, ISequenceItem newValue) {
             if (oldValue is IPanelFlatInstruction previous) {
                 previous.PropertyChanged -= PanelMeasurementChanged;
                 previous.GetExposureItem().ExposureTimeExpression.PropertyChanged -= PanelMeasurementChanged;
