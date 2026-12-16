@@ -1,6 +1,7 @@
 #region "copyright"
+
 /*
-    Copyright © 2016 - 2026 Stefan Berg <isbeorn86+NINA@googlemail.com> and the N.I.N.A. contributors 
+    Copyright © 2016 - 2026 Stefan Berg <isbeorn86+NINA@googlemail.com> and the N.I.N.A. contributors
 
     This file is part of N.I.N.A. - Nighttime Imaging 'N' Astronomy.
 
@@ -8,14 +9,31 @@
     License, v. 2.0. If a copy of the MPL was not distributed with this
     file, You can obtain one at http://mozilla.org/MPL/2.0/.
 */
+
 #endregion "copyright"
+
+using CommunityToolkit.Mvvm.ComponentModel;
+using NINA.Core.Enum;
 using NINA.Core.Locale;
+using NINA.Core.Model;
+using NINA.Core.Model.Equipment;
+using NINA.Core.Utility;
+using NINA.Core.Utility.Notification;
+using NINA.Core.Utility.WindowService;
+using NINA.Equipment.Equipment;
 using NINA.Equipment.Equipment.MyCamera;
 using NINA.Equipment.Equipment.MyFilterWheel;
 using NINA.Equipment.Equipment.MyFlatDevice;
 using NINA.Equipment.Equipment.MyTelescope;
+using NINA.Equipment.Interfaces.Mediator;
+using NINA.Equipment.Interfaces.ViewModel;
+using NINA.Equipment.Model;
 using NINA.Profile.Interfaces;
+using NINA.Sequencer.SequenceItem;
+using NINA.Sequencer.SequenceItem.FlatDevice;
 using NINA.ViewModel.Interfaces;
+using NINA.WPF.Base.Interfaces.Mediator;
+using NINA.WPF.Base.ViewModel;
 using Nito.AsyncEx;
 using System;
 using System.Collections.Generic;
@@ -28,26 +46,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
-using NINA.Core.Enum;
-using NINA.WPF.Base.Interfaces.Mediator;
-using NINA.Equipment.Interfaces.Mediator;
-using NINA.Equipment.Model;
-using NINA.Core.Utility;
-using NINA.Core.Interfaces;
-using NINA.Core.Model;
-using NINA.Core.Model.Equipment;
-using NINA.Core.Utility.Notification;
-using NINA.Core.Utility.WindowService;
-using NINA.Equipment.Interfaces.ViewModel;
-using NINA.Equipment.Equipment;
-using NINA.WPF.Base.ViewModel;
-using NINA.WPF.Base.Model;
-using NINA.Sequencer.SequenceItem.FlatDevice;
-using NINA.Sequencer.SequenceItem;
 using Expression = NINA.Sequencer.Logic.Expression;
-using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace NINA.ViewModel.FlatWizard {
+
     internal partial class FlatWizardVM : DockableVM, IFlatWizardVM {
         private readonly PanelFlatWorkflow panel;
         private readonly IApplicationStatusMediator applicationStatusMediator;
@@ -129,9 +131,7 @@ namespace NINA.ViewModel.FlatWizard {
         }
 
         private void WatchFilterWheelSettings() {
-            if (watchedWheelSettings != null) {
-                watchedWheelSettings.PropertyChanged -= WheelSettingsChanged;
-            }
+            watchedWheelSettings?.PropertyChanged -= WheelSettingsChanged;
 
             watchedWheelSettings = profileService.ActiveProfile.FilterWheelSettings;
             watchedWheelSettings.PropertyChanged += WheelSettingsChanged;
@@ -150,9 +150,7 @@ namespace NINA.ViewModel.FlatWizard {
         }
 
         private void WatchFilterList() {
-            if (watchedFilterList != null) {
-                watchedFilterList.CollectionChanged -= FiltersCollectionChanged;
-            }
+            watchedFilterList?.CollectionChanged -= FiltersCollectionChanged;
 
             watchedFilterList = watchedWheelSettings.FilterWheelFilters;
             watchedFilterList.CollectionChanged += FiltersCollectionChanged;
@@ -188,9 +186,7 @@ namespace NINA.ViewModel.FlatWizard {
         }
 
         private void UpdateSingleFlatWizardFilterSettings() {
-            if (SingleFlatWizardFilterSettings != null) {
-                SingleFlatWizardFilterSettings.Settings.PropertyChanged -= UpdateProfileValues;
-            }
+            SingleFlatWizardFilterSettings?.Settings.PropertyChanged -= UpdateProfileValues;
 
             var bitDepth = GetBitDepth();
 
@@ -198,7 +194,7 @@ namespace NINA.ViewModel.FlatWizard {
                 HistogramMeanTarget = profileService.ActiveProfile.FlatWizardSettings.HistogramMeanTarget,
                 HistogramTolerance = profileService.ActiveProfile.FlatWizardSettings.HistogramTolerance,
                 MaxFlatExposureTime = profileService.ActiveProfile.CameraSettings.MaxFlatExposureTime,
-                MinFlatExposureTime = profileService.ActiveProfile.CameraSettings.MinFlatExposureTime                
+                MinFlatExposureTime = profileService.ActiveProfile.CameraSettings.MinFlatExposureTime
             }, bitDepth, CameraInfo, flatDeviceInfo);
             SingleFlatWizardFilterSettings.Settings.PropertyChanged += UpdateProfileValues;
         }
@@ -289,13 +285,13 @@ namespace NINA.ViewModel.FlatWizard {
                 RaisePropertyChanged();
             }
         }
-        
-        public ObservableCollection<FilterInfo> FilterInfos => new ObservableCollection<FilterInfo>(Filters.Select(f => f.Filter).ToList());
+
+        public ObservableCollection<FilterInfo> FilterInfos => new(Filters.Select(f => f.Filter).ToList());
 
         private ObservableCollection<FlatWizardFilterSettingsWrapper> filters;
 
         public ObservableCollection<FlatWizardFilterSettingsWrapper> Filters {
-            get => filters ?? (filters = new ObservableCollection<FlatWizardFilterSettingsWrapper>());
+            get => filters ??= [];
             set {
                 filters = value;
                 RaisePropertyChanged();
@@ -332,7 +328,7 @@ namespace NINA.ViewModel.FlatWizard {
         [ObservableProperty]
         public partial bool IsPaused { get; set; }
 
-        partial void OnIsPausedChanged(bool value) {
+        private partial void OnIsPausedChanged(bool value) {
             pauseTokenSource.IsPaused = value;
             Sky.Monitor?.ResetCadence();
         }
@@ -357,6 +353,7 @@ namespace NINA.ViewModel.FlatWizard {
         }
 
         private CameraInfo cameraInfo;
+
         public CameraInfo CameraInfo {
             get => cameraInfo ?? DeviceInfo.CreateDefaultInstance<CameraInfo>();
             set {
@@ -445,7 +442,7 @@ namespace NINA.ViewModel.FlatWizard {
             }
         }
 
-        private CancellationTokenSource flatSequenceCts = new CancellationTokenSource();
+        private CancellationTokenSource flatSequenceCts = new();
 
         private void CancelFindExposureTime(object obj) {
             try { flatSequenceCts?.Cancel(); } catch { }
@@ -464,7 +461,7 @@ namespace NINA.ViewModel.FlatWizard {
         [ObservableProperty]
         public partial ISequenceItem ActiveFlatInstruction { get; set; }
 
-        partial void OnActiveFlatInstructionChanged(ISequenceItem oldValue, ISequenceItem newValue) {
+        private partial void OnActiveFlatInstructionChanged(ISequenceItem oldValue, ISequenceItem newValue) {
             if (oldValue is IPanelFlatInstruction previous) {
                 previous.PropertyChanged -= PanelMeasurementChanged;
                 previous.GetExposureItem().ExposureTimeExpression.PropertyChanged -= PanelMeasurementChanged;
@@ -627,7 +624,7 @@ namespace NINA.ViewModel.FlatWizard {
             }
         }
 
-        public bool HasWritePermission(string dir) {
+        public static bool HasWritePermission(string dir) {
             if (!Directory.Exists(dir)) {
                 Logger.Error(Loc.Instance["LblDirectoryNotFound"]);
                 Notification.ShowError(Loc.Instance["LblDirectoryNotFound"]);
@@ -635,10 +632,8 @@ namespace NINA.ViewModel.FlatWizard {
             }
 
             try {
-                using (var fs = File.Create(Path.Combine(dir, Path.GetRandomFileName()), 1,
-                    FileOptions.DeleteOnClose)) {
-                }
-                return true;
+                using var fs = File.Create(Path.Combine(dir, Path.GetRandomFileName()), 1,
+                    FileOptions.DeleteOnClose); return true;
             } catch (UnauthorizedAccessException ex) {
                 Logger.Error(Loc.Instance["LblDirectoryNotWritable"], ex);
                 Notification.ShowError(Loc.Instance["LblDirectoryNotWritable"]);
