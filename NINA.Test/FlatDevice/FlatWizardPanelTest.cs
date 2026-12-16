@@ -164,12 +164,10 @@ namespace NINA.Test.FlatDevice {
             prompts.Setup(p => p.Show(It.IsAny<string>(), It.IsAny<string>(), MessageBoxButton.OKCancel, MessageBoxResult.OK))
                 .Returns(MessageBoxResult.Cancel);
 
-#pragma warning disable CS0618 // The wizard exposes the existing async command contract.
-            var command = (AsyncCommand<bool>)wizard.StartMultiFlatSequenceCommand;
-#pragma warning restore CS0618
+            var command = wizard.StartMultiFlatSequenceCommand;
             await command.ExecuteAsync(null);
 
-            command.Execution.Result.Should().BeTrue();
+            command.ExecutionTask.Should().BeAssignableTo<Task<bool>>().Which.Result.Should().BeTrue();
             camera.Verify(c => c.RegisterCaptureBlock(wizard), Times.Once);
             camera.Verify(c => c.ReleaseCaptureBlock(wizard), Times.Once);
             preview.Verify(p => p.CaptureImage(

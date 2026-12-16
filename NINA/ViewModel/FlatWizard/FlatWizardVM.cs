@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using NINA.Core.Enum;
 using NINA.Core.Locale;
 using NINA.Core.Model;
@@ -82,18 +83,6 @@ namespace NINA.ViewModel.FlatWizard {
             progress = new Progress<ApplicationStatus>(p => Status = p);
             Sky = new SkyFlatWorkflow(skyFlatSessions, preview,
                 () => GetSkyRows(MultiFilterTab == 0 ? [SingleFlatWizardFilterSettings] : Filters), StartConditionsChanged);
-
-            StartFlatSequenceCommand = new AsyncCommand<bool>(() => CaptureWithCameraBlock([SingleFlatWizardFilterSettings], pauseTokenSource.Token),
-                _ => CameraInfo.Connected && MountReadyForFlats && cameraMediator.IsFreeToCapture(this));
-            StartMultiFlatSequenceCommand = new AsyncCommand<bool>(
-                () => CaptureWithCameraBlock(Filters, pauseTokenSource.Token),
-                _ => CameraInfo.Connected && filterWheelInfo.Connected && HasSelectedFilters
-                    && MountReadyForFlats && cameraMediator.IsFreeToCapture(this));
-            SlewToZenithCommand = new AsyncCommand<bool>(() => panel.SlewToZenith(AltitudeSite, CancellationToken.None), (object o) => telescopeInfo.Connected);
-
-            CancelFlatExposureSequenceCommand = new RelayCommand(CancelFindExposureTime);
-            PauseFlatExposureSequenceCommand = new RelayCommand(obj => IsPaused = true);
-            ResumeFlatExposureSequenceCommand = new RelayCommand(obj => IsPaused = false);
 
             FlatCount = profileService.ActiveProfile.FlatWizardSettings.FlatCount;
             DarkFlatCount = profileService.ActiveProfile.FlatWizardSettings.DarkFlatCount;
@@ -428,6 +417,7 @@ namespace NINA.ViewModel.FlatWizard {
                     RaisePropertyChanged(nameof(StartFlatExposureTooltip));
                     RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
                     RaisePropertyChanged();
+                    RefreshCommands();
                 }
             }
         }
@@ -444,17 +434,65 @@ namespace NINA.ViewModel.FlatWizard {
 
         private CancellationTokenSource flatSequenceCts = new();
 
-        private void CancelFindExposureTime(object obj) {
+        [RelayCommand(CanExecute = nameof(CanStartFlatSequence), FlowExceptionsToTaskScheduler = true)]
+        private Task<bool> StartFlatSequence() =>
+            CaptureWithCameraBlock([SingleFlatWizardFilterSettings], pauseTokenSource.Token);
+
+        private bool CanStartFlatSequence() =>
+            CameraInfo.Connected && MountReadyForFlats && cameraMediator.IsFreeToCapture(this);
+
+        [RelayCommand(CanExecute = nameof(CanStartMultiFlatSequence), FlowExceptionsToTaskScheduler = true)]
+        private Task<bool> StartMultiFlatSequence() => CaptureWithCameraBlock(Filters, pauseTokenSource.Token);
+
+        private bool CanStartMultiFlatSequence() =>
+            CameraInfo.Connected && filterWheelInfo.Connected && HasSelectedFilters
+                && MountReadyForFlats && cameraMediator.IsFreeToCapture(this);
+
+        [RelayCommand(CanExecute = nameof(CanSlewToZenith), FlowExceptionsToTaskScheduler = true)]
+        private Task<bool> SlewToZenith() => panel.SlewToZenith(AltitudeSite, CancellationToken.None);
+
+        private bool CanSlewToZenith() => telescopeInfo.Connected;
+
+        [RelayCommand]
+        private void CancelFlatExposureSequence() {
             try { flatSequenceCts?.Cancel(); } catch { }
+        }
+
+        [RelayCommand]
+        private void PauseFlatExposureSequence() => IsPaused = true;
+
+        [RelayCommand]
+        private void ResumeFlatExposureSequence() => IsPaused = false;
+
+        /// <summary>
+        /// Toolkit commands do not listen to <see cref="CommandManager.RequerySuggested"/>, so every
+        /// input to the start and slew predicates has to raise CanExecuteChanged explicitly.
+        /// </summary>
+        private void RefreshCommands() {
+            var dispatcher = Application.Current?.Dispatcher;
+
+            if (dispatcher is null || dispatcher.CheckAccess()) {
+                NotifyCommands();
+            } else {
+                dispatcher.BeginInvoke(NotifyCommands);
+            }
+        }
+
+        private void NotifyCommands() {
+            StartFlatSequenceCommand.NotifyCanExecuteChanged();
+            StartMultiFlatSequenceCommand.NotifyCanExecuteChanged();
+            SlewToZenithCommand.NotifyCanExecuteChanged();
         }
 
         private async Task<bool> CaptureWithCameraBlock(IEnumerable<FlatWizardFilterSettingsWrapper> rows, PauseToken pt) {
             cameraMediator.RegisterCaptureBlock(this);
+            RefreshCommands();
 
             try {
                 return await StartFlatMagic(rows, pt);
             } finally {
                 cameraMediator.ReleaseCaptureBlock(this);
+                RefreshCommands();
             }
         }
 
@@ -501,7 +539,7 @@ namespace NINA.ViewModel.FlatWizard {
         private void NotifyFilterSelectionChanged() {
             RaisePropertyChanged(nameof(HasSelectedFilters));
             RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
-            CommandManager.InvalidateRequerySuggested();
+            RefreshCommands();
         }
 
         private List<SkyFlatFilter> GetSkyRows(IEnumerable<FlatWizardFilterSettingsWrapper> rows) =>
@@ -514,7 +552,7 @@ namespace NINA.ViewModel.FlatWizard {
         private void StartConditionsChanged() {
             RaisePropertyChanged(nameof(StartFlatExposureTooltip));
             RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
-            CommandManager.InvalidateRequerySuggested();
+            RefreshCommands();
         }
 
         public async Task<bool> StartFlatMagic(IEnumerable<FlatWizardFilterSettingsWrapper> filterSettingsWrappers, PauseToken pt) {
@@ -656,6 +694,7 @@ namespace NINA.ViewModel.FlatWizard {
             var prevBitDepth = CameraInfo?.BitDepth ?? 0;
             CameraInfo = deviceInfo;
             CameraConnected = CameraInfo?.Connected ?? false;
+            RefreshCommands();
 
             if (prevBitDepth == CameraInfo?.BitDepth) return;
             var bitDepth = GetBitDepth();
@@ -675,6 +714,7 @@ namespace NINA.ViewModel.FlatWizard {
             filterWheelInfo = deviceInfo;
             RaisePropertyChanged(nameof(StartFlatExposureTooltip));
             RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
+            RefreshCommands();
         }
 
         private TelescopeInfo telescopeInfo = DeviceInfo.CreateDefaultInstance<TelescopeInfo>();
@@ -685,6 +725,7 @@ namespace NINA.ViewModel.FlatWizard {
             RaisePropertyChanged(nameof(StartFlatExposureMultiTooltip));
             RaisePropertyChanged(nameof(SlewToZenithTooltip));
             RaisePropertyChanged(nameof(SlewToZenithTooltipEnabled));
+            RefreshCommands();
         }
 
         public void UpdateDeviceInfo(FlatDeviceInfo deviceInfo) {
@@ -697,12 +738,5 @@ namespace NINA.ViewModel.FlatWizard {
                 }
             }
         }
-
-        public RelayCommand CancelFlatExposureSequenceCommand { get; }
-        public RelayCommand PauseFlatExposureSequenceCommand { get; }
-        public RelayCommand ResumeFlatExposureSequenceCommand { get; }
-        public IAsyncCommand StartFlatSequenceCommand { get; }
-        public IAsyncCommand StartMultiFlatSequenceCommand { get; }
-        public IAsyncCommand SlewToZenithCommand { get; }
     }
 }

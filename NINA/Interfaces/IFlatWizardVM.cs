@@ -15,7 +15,7 @@
 using System.Collections.Generic;
 using NINA.Equipment.Equipment.MyCamera;
 using NINA.Equipment.Equipment.MyFilterWheel;
-using NINA.Core.Utility;
+using CommunityToolkit.Mvvm.Input;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
@@ -33,17 +33,17 @@ namespace NINA.ViewModel.Interfaces {
         double CalculatedExposureTime { get; set; }
         double CalculatedHistogramMean { get; set; }
         bool CameraConnected { get; set; }
-        RelayCommand CancelFlatExposureSequenceCommand { get; }
+        IRelayCommand CancelFlatExposureSequenceCommand { get; }
         ObservableCollection<FilterInfo> FilterInfos { get; }
         ObservableCollection<FlatWizardFilterSettingsWrapper> Filters { get; set; }
         int FlatCount { get; set; }
         bool IsPaused { get; set; }
         int Mode { get; set; }
-        RelayCommand PauseFlatExposureSequenceCommand { get; }
-        RelayCommand ResumeFlatExposureSequenceCommand { get; }
+        IRelayCommand PauseFlatExposureSequenceCommand { get; }
+        IRelayCommand ResumeFlatExposureSequenceCommand { get; }
         FilterInfo SelectedFilter { get; set; }
         FlatWizardFilterSettingsWrapper SingleFlatWizardFilterSettings { get; set; }
-        IAsyncCommand StartFlatSequenceCommand { get; }
+        IAsyncRelayCommand StartFlatSequenceCommand { get; }
         bool PauseBetweenFilters { get; set; }
         FlatWizardMode FlatWizardMode { get; set; }
         IWindowService WindowService { get; set; }

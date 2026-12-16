@@ -79,12 +79,11 @@ namespace NINA.Test.FlatDevice {
             mount.Setup(t => t.GetInfo()).Returns(new TelescopeInfo { Connected = true, CanSlewAltAz = nativeAltAz });
             using var wizard = FlatWizardTestFactory.Create(profiles, mount: mount.Object);
 
-#pragma warning disable CS0618 // The existing Wizard exposes this command through its legacy async command contract.
-            var command = (AsyncCommand<bool>)wizard.SlewToZenithCommand;
-#pragma warning restore CS0618
+            var command = wizard.SlewToZenithCommand;
             await command.ExecuteAsync(null);
-            command.Execution.Task.IsFaulted.Should().BeFalse();
-            command.Execution.Result.Should().BeFalse();
+            var execution = command.ExecutionTask.Should().BeAssignableTo<Task<bool>>().Subject;
+            execution.IsFaulted.Should().BeFalse();
+            execution.Result.Should().BeFalse();
             mount.Verify(t => t.SetTrackingEnabled(It.IsAny<bool>()), Times.Never);
         }
     }
