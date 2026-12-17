@@ -46,6 +46,9 @@ namespace NINA.ViewModel.FlatWizard {
         [NotifyCanExecuteChangedFor(nameof(ForgetTrainingCommand))]
         public partial SkyFlatForecast SelectedForecast { get; set; }
 
+        /// <summary>Runs when the user clears the finished session, so the wizard can clear its own displays.</summary>
+        internal Action Cleared { get; init; }
+
         /// <summary>Asks before training is deleted. Deleting cannot be undone.</summary>
         internal Func<string, bool> Confirm { get; init; } = question =>
             MyMessageBox.Show(question, Loc.Instance["LblSkyFlatTraining"], MessageBoxButton.YesNo, MessageBoxResult.No) == MessageBoxResult.Yes;
@@ -158,6 +161,7 @@ namespace NINA.ViewModel.FlatWizard {
             if (CanClearMonitor()) {
                 Monitor = null;
                 Result = null;
+                Cleared?.Invoke();
             }
         }
 

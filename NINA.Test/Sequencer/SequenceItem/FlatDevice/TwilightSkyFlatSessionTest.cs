@@ -1105,6 +1105,62 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         }
 
         [Test]
+        public async Task ClearingTheFinishedSessionAlsoClearsTheWizardDisplays() {
+            mount.Connected = true;
+            mount.CanSlewAltAz = true;
+            telescope.Setup(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            var cleared = 0;
+            var workflow = new SkyFlatWorkflow(controller, null, () => [], () => { }) { Cleared = () => cleared++ };
+            workflow.SetProfile(profile.FlatWizardSettings);
+            workflow.ClearMonitorCommand.CanExecute(null).Should().BeFalse();
+
+            await workflow.Run([new SkyFlatFilter { Count = 1 }], "twilight", null, null, default);
+            cleared.Should().Be(0);
+            workflow.ClearMonitorCommand.Execute(null);
+
+            workflow.Monitor.Should().BeNull();
+            workflow.Result.Should().BeNull();
+            cleared.Should().Be(1);
+        }
+
+        [Test]
+        public async Task RepositioningAndDitheringAreReportedOnTheProgressBar() {
+            var pulses = TrackDithers();
+            options.DitherStrategy = SkyFlatDitherStrategy.EverySavedFrame;
+            options.AutomaticPointing = true;
+            mount.CanSlewAltAz = true;
+            var slews = 0;
+            telescope.Setup(t => t.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<CancellationToken>()))
+                .Callback<TopocentricCoordinates, CancellationToken>((target, _) => {
+                    slews++;
+                    mount.Altitude = target.Altitude.Degree;
+                    mount.Azimuth = target.Azimuth.Degree;
+                })
+                .ReturnsAsync(true);
+
+            // The dither knocks the mount off the field, so the next preparation has to reposition.
+            telescope.Setup(t => t.PulseGuide(It.IsAny<GuideDirections>(), It.IsAny<int>()))
+                .Callback(() => {
+                    pulses.Add(captured.Count);
+                    mount.Altitude = 10;
+                });
+            var statuses = new List<ApplicationStatus>();
+            var progress = new Mock<IProgress<ApplicationStatus>>();
+            progress.Setup(p => p.Report(It.IsAny<ApplicationStatus>())).Callback<ApplicationStatus>(statuses.Add);
+
+            await controller.Run(options, [new SkyFlatFilter { Count = 3 }], new(), "twilight", "clear", null, progress.Object, default);
+
+            string source = Loc.Instance["LblSkyFlatSession"];
+            string reposition = Loc.Instance["LblSkyFlatRepositioning"];
+            string prefix = reposition[..reposition.IndexOf('{')];
+            slews.Should().Be(2);
+            pulses.Should().ContainSingle("the second frame keeps the field and dithers; the third repositions instead");
+            statuses.Count(s => s.Source == source && s.Status?.StartsWith(prefix) == true).Should().Be(slews);
+            statuses.Count(s => s.Source == source && s.Status == Loc.Instance["LblSkyFlatDithering"]).Should().Be(1);
+        }
+
+        [Test]
         public async Task CancellationWhileStoppingGuidingPreventsSlew() {
             using var cancel = new CancellationTokenSource();
             options.AutomaticPointing = true;
@@ -1681,7 +1737,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
                 observations.Add(Flat(tonight, oxygen, start.AddSeconds(600 + 30 * i), altitude, 20 * Math.Exp(EasingTwilight(altitude))));
             }
 
-            var candidate = Candidate(row, null, SkyFlatSessionController.Site(profile), options);
+            var candidate = Candidate(row, null!, SkyFlatSessionController.Site(profile), options);
             candidate.UpdatePrediction([.. observations], tonight);
 
             candidate.Pedestal.Should().Be(0);
@@ -1806,7 +1862,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             var site = SkyFlatSessionController.Site(profile);
             double Sun(DateTime utc) => controller.Altitude(utc, site);
             var window = TwilightFlatWindow.Find(Anchor.AddHours(-2), true, options.LowerSunAltitude, options.UpperSunAltitude, Sun);
-            var now = window.Crossing(0, Sun).Value;
+            var now = window.Crossing(0, Sun)!.Value;
             var ha = set.Single(x => x.Filter.Name == "Ha").Candidate;
             var luminance = set.Single(x => x.Filter.Name == "L").Candidate;
             var oxygen = set.Single(x => x.Filter.Name == "OIII").Candidate;
@@ -1834,7 +1890,7 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
             var sessions = Enumerable.Range(0, 8).Select(_ => Guid.NewGuid()).ToArray();
             var observations = sessions.Select((session, night) => seed with { SessionId = session, StartUtc = Anchor.AddDays(night) })
                 .Append(seed with { SessionId = current, StartUtc = Anchor.AddDays(-30) }).ToArray();
-            var candidate = Candidate(row, null, SkyFlatSessionController.Site(profile), options);
+            var candidate = Candidate(row, null!, SkyFlatSessionController.Site(profile), options);
 
             candidate.History(observations, current).Select(x => x.SessionId).Should()
                 .BeEquivalentTo(sessions.Skip(8 - SkyFlatCandidate.RecentTwilights).Append(current));

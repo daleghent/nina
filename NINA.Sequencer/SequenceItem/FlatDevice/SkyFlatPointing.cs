@@ -155,7 +155,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
         }
 
         public async Task Prepare(SkyFlatSessionOptions options, ObserverInfo site, DateTime utc, bool first, bool dither,
-            IProgress<ApplicationStatus> progress, CancellationToken token) {
+            string source, IProgress<ApplicationStatus> progress, CancellationToken token) {
             token.ThrowIfCancellationRequested();
             CheckEnclosure();
             if (!options.AutomaticPointing && !dither) {
@@ -168,6 +168,14 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 var target = GetTargetAboveHorizon(site, utc, options.PointingAltitude);
                 var distance = TwilightFlatWindow.Separation(mount.Azimuth, mount.Altitude, target.Azimuth.Degree, target.Altitude.Degree);
                 if (first || !double.IsFinite(distance) || distance > options.RecenterTolerance) {
+                    Logger.Info(first
+                        ? $"Sky flat: slewing to the null-gradient field at Alt {target.Altitude.Degree:0.00}° Az {target.Azimuth.Degree:0.00}°"
+                        : $"Sky flat: following the null gradient, repositioning to Alt {target.Altitude.Degree:0.00}° Az {target.Azimuth.Degree:0.00}° "
+                            + $"({distance:0.00}° from the field, tolerance {options.RecenterTolerance:0.00}°)");
+                    progress?.Report(new ApplicationStatus {
+                        Source = source,
+                        Status = SkyFlatSessionController.Label("LblSkyFlatRepositioning", target.Altitude.Degree, target.Azimuth.Degree)
+                    });
                     await TryStopGuidingBeforeSlew(token);
                     CheckSafety(token);
                     CheckEnclosure();
@@ -186,6 +194,11 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                         throw new SequenceEntityFailedException(Loc.Instance["LblSkyFlatMountUnavailable"]);
                     }
 
+                    Logger.Info($"Sky flat: mount at Alt {mount.Altitude:0.00}° Az {mount.Azimuth:0.00}°");
+                    if (dither) {
+                        Logger.Info("Sky flat: skipping the scheduled dither because the repositioning slew moved the field");
+                    }
+
                     dither = false;
                 }
             }
@@ -195,6 +208,9 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                     throw new SequenceEntityFailedException(Loc.Instance["Lbl_SequenceItem_FlatDevice_SkyFlat_Validation_Dither_CannotPulseGuide"]);
                 }
 
+                var guiding = profiles.ActiveProfile.GuiderSettings;
+                Logger.Info($"Sky flat: dithering the mount by {guiding.DitherPixels} px, settle {guiding.SettleTime} s");
+                progress?.Report(new ApplicationStatus { Source = source, Status = Loc.Instance["LblSkyFlatDithering"] });
                 direct ??= new DirectGuider(profiles, telescope);
                 if (!await direct.Connect(token) || !await direct.StartGuiding(false, progress, token)
                     || !await direct.Dither(progress, token)) {

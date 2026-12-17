@@ -82,7 +82,9 @@ namespace NINA.ViewModel.FlatWizard {
 
             progress = new Progress<ApplicationStatus>(p => Status = p);
             Sky = new SkyFlatWorkflow(skyFlatSessions, preview,
-                () => GetSkyRows(MultiFilterTab == 0 ? [SingleFlatWizardFilterSettings] : Filters), StartConditionsChanged);
+                () => GetSkyRows(MultiFilterTab == 0 ? [SingleFlatWizardFilterSettings] : Filters), StartConditionsChanged) {
+                Cleared = ClearHistogram
+            };
 
             FlatCount = profileService.ActiveProfile.FlatWizardSettings.FlatCount;
             DarkFlatCount = profileService.ActiveProfile.FlatWizardSettings.DarkFlatCount;
@@ -548,6 +550,15 @@ namespace NINA.ViewModel.FlatWizard {
 
         private PanelFlatOptions GetPanelOptions() =>
             new(FlatWizardMode, FlatCount, DarkFlatCount, PauseBetweenFilters, TargetName, telescopeInfo.Coordinates);
+
+        /// <summary>
+        /// The histogram belongs to the wizard's own imaging view model; the shared interface does not expose it.
+        /// </summary>
+        private void ClearHistogram() {
+            if (imagingVM is NINA.ViewModel.ImagingVM { ImgStatisticsVM: { } statistics }) {
+                statistics.Statistics = null;
+            }
+        }
 
         private void StartConditionsChanged() {
             RaisePropertyChanged(nameof(StartFlatExposureTooltip));

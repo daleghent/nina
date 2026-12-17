@@ -385,7 +385,7 @@ namespace NINA.Sequencer.SequenceItem.FlatDevice {
                 bool dither = run.DitherPending && SkyFlatPointing.MayDither(options)
                     && (options.DitherStrategy != SkyFlatDitherStrategy.Automatic
                         || Sun(prepareTime) < options.DitherBelowSunAltitude);
-                await pointing.Prepare(options, site, prepareTime, first, dither, progress, token);
+                await pointing.Prepare(options, site, prepareTime, first, dither, source, progress, token);
                 first = false;
                 run.DitherPending = false;
 

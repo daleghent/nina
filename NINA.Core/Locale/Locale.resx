@@ -8904,6 +8904,12 @@ This is useful when a built-in trigger has the timing you need, but you want cus
   <data name="LblSkyFlatProbe" xml:space="preserve">
     <value>unmetered filter</value>
   </data>
+  <data name="LblSkyFlatRepositioning" xml:space="preserve">
+    <value>Following the null gradient: slewing to Alt {0:0.0}° Az {1:0.0}°</value>
+  </data>
+  <data name="LblSkyFlatDithering" xml:space="preserve">
+    <value>Dithering the mount between flats</value>
+  </data>
   <data name="LblSkyFlatSwitching" xml:space="preserve">
     <value>Selecting {0} ({1})</value>
   </data>
