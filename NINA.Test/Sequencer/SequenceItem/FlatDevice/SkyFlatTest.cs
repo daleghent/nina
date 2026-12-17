@@ -358,7 +358,9 @@ namespace NINA.Test.Sequencer.SequenceItem.FlatDevice {
         [TestCase(10000)]
         [TestCase(60000)]
         public async Task Execute_RejectedFrame_CountsOnlySavedReplacementAndRemainingFrames(double rejectedMean) {
-            SkyFlat sut = CreateCapturingSut(iterations: 3);
+            // A rejected frame switches to the time-based model, whose prediction drifts off the re-determined exposure.
+            // Leave room around it so a fixed 0.5 s range does not end the run before the counts are checked.
+            SkyFlat sut = CreateCapturingSut(minExposure: 0.1, maxExposure: 1.0, iterations: 3);
             SetupImageCaptureMeans(32767.5, rejectedMean, 32767.5, 32767.5);
             List<int> progressBeforeSave = new List<int>();
             imageSaveMediatorMock.Setup(x => x.Enqueue(
